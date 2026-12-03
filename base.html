@@ -1,0 +1,152 @@
+<!-- templates/base.html -->
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}BOA Dashboard{% endblock %}</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<style>
+     /* Kompakt Banner Stilleri */
+     .top-banner {
+         padding: 4px 10px !important;
+         height: 36px;
+         display: flex;
+         align-items: center;
+         justify-content: space-between;
+     }
+     .nav-btn {
+         padding: 4px 10px !important;
+         font-size: 10px !important;
+         margin-right: 2px;
+     }
+     .dropdown-menu { background-color: #263238; border: 1px solid #455a64; font-size: 11px; margin-top:0 !important; }
+     .dropdown-item { color: #fff; padding: 4px 10px; }
+     .dropdown-item:hover { background-color: #004d40; color: #fff; }
+</style>
+</head>
+<body>
+<!-- 2 Saati Aşan Gecikme Uyarı Modalı -->
+<div id="delayWarningModal" style="display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.8); z-index:10000; align-items:center; justify-content:center;">
+<div style="background:#cc0000; color:white; padding:20px; border-radius:8px; text-align:center; max-width:400px; box-shadow: 0 0 15px rgba(255,0,0,0.5);">
+<h4>⚠️ DİKKAT</h4>
+<p>Sunucu gecikme süresi çok yüksek! (2 saatin üzerinde)
+Veri hatalı yorumlanabilir.</p>
+<button onclick="document.getElementById('delayWarningModal').style.display='none'" style="padding:6px 20px; font-weight:bold; color:black; border:none; border-radius:4px; cursor:pointer;">Anladım</button>
+</div>
+</div>
+<div class="top-banner">
+<div class="nav-buttons" style="display:flex; align-items:center;">
+<a href="{{ url_for('index') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'index' %}active{% endif %}">
+                 ANA SAYFA
+</button>
+</a>
+<a href="{{ url_for('kartlar_page') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'kartlar_page' %}active{% endif %}">
+                 KARTLAR
+</button>
+</a>
+<!-- SWAPLAR Açılır Menüsü -->
+<div class="dropdown" style="display: inline-block;">
+<button class="nav-btn dropdown-toggle {% if request.endpoint in ['swap_listeleme', 'swap_donusleri_page', 'swap_performans_page'] %}active{% endif %}" type="button" id="swapDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                 SWAPLAR
+</button>
+<ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="swapDropdown">
+<li><a class="dropdown-item" href="{{ url_for('swap_listeleme') }}">SWAP LİSTELEME</a></li>
+<li><a class="dropdown-item" href="{{ url_for('swap_donusleri_page') }}">SWAP DÖNÜŞLERİ</a></li>
+<li><a class="dropdown-item" href="{{ url_for('swap_performans_page') }}">SWAP PERFORMANS</a></li>
+</ul>
+</div>
+<a href="{{ url_for('cash_flow') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'cash_flow' %}active{% endif %}">
+                 CASH FLOW
+</button>
+</a>
+<a href="{{ url_for('gun_ici_likidite') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'gun_ici_likidite' %}active{% endif %}">
+                 GÜN İÇİ LİKİDİTE
+</button>
+</a>
+<!-- PP İŞLEMLER Açılır Menüsü -->
+<div class="dropdown" style="display: inline-block;">
+<button class="nav-btn dropdown-toggle {% if request.endpoint in ['pp_islemler_page', 'pp_detay_page'] %}active{% endif %}" type="button" id="ppDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                 PP İŞLEMLER
+</button>
+<ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="ppDropdown">
+<li><a class="dropdown-item" href="{{ url_for('pp_islemler_page') }}">LİSTELEME</a></li>
+<li><a class="dropdown-item" href="{{ url_for('pp_detay_page') }}">DETAY</a></li>
+</ul>
+</div>
+<!-- TAAHHÜTLÜ İŞLEMLER Açılır Menüsü -->
+<div class="dropdown" style="display: inline-block;">
+<button class="nav-btn dropdown-toggle {% if request.endpoint in ['taahhutlu_islemler_page', 'taahhutlu_detay_page'] %}active{% endif %}" type="button" id="taahhutluDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                 TAAHHÜTLÜ İŞLEMLER
+</button>
+<ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="taahhutluDropdown">
+<li><a class="dropdown-item" href="{{ url_for('taahhutlu_islemler_page') }}">LİSTELEME</a></li>
+<li><a class="dropdown-item" href="{{ url_for('taahhutlu_detay_page') }}">DETAY</a></li>
+</ul>
+</div>
+<a href="{{ url_for('sukuk_depo_page') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'sukuk_depo_page' %}active{% endif %}">
+                 SUKUK DEPO
+</button>
+</a>
+<!-- TEMİNAT ÇAĞRILARI Açılır Menüsü -->
+<div class="dropdown" style="display: inline-block;">
+<button class="nav-btn dropdown-toggle {% if request.endpoint in ['teminat_cagrilari_page', 'teminat_projeksiyon_page'] %}active{% endif %}" type="button" id="teminatDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                 TEMİNAT ÇAĞRILARI
+</button>
+<ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="teminatDropdown">
+<li><a class="dropdown-item" href="{{ url_for('teminat_cagrilari_page') }}">TEMİNAT ÇAĞRILARI</a></li>
+<li><a class="dropdown-item" href="{{ url_for('teminat_projeksiyon_page') }}">STRES TESTİ</a></li>
+</ul>
+</div>
+<a href="{{ url_for('turev_sihirbazi_page') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'turev_sihirbazi_page' %}active{% endif %}">
+                 TÜREV SİHİRBAZI
+</button>
+</a>
+<a href="{{ url_for('eft_pos_page') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'eft_pos_page' %}active{% endif %}">
+                 EFT-PÖS
+</button>
+</a>
+</div>
+<div class="server-info" style="font-size:10px;">
+         SUNUCU SAATİ: <span id="srv_val">{{ server_time }}</span>
+<span id="delay_val" style="color: #ff4444; margin-left: 10px; font-weight: bold;"></span>
+</div>
+</div>
+<div class="container-fluid p-1">
+     {% block content %}{% endblock %}
+</div>
+<!-- Bootstrap Bundle with Popper (Dropdown için gerekli) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<!-- ANA JS DOSYALARI -->
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<!-- PIVOT SİHİRBAZI JS BURAYA EKLENDİ -->
+<script src="{{ url_for('static', filename='js/pivot_wizard.js') }}"></script>
+<script>
+     function toggleRow(className) {
+         const rows = document.querySelectorAll('.' + className);
+         rows.forEach(row => {
+             if (row.style.display === 'table-row' || row.classList.contains('show-row')) {
+                 row.style.display = 'none';
+                 row.classList.remove('show-row');
+             } else {
+                 row.style.display = 'table-row';
+                 row.classList.add('show-row');
+             }
+         });
+         const btn = event.target;
+         if(btn && btn.classList.contains('drill-btn')) {
+             btn.textContent = btn.textContent === '+' ? '-' : '+';
+         }
+     }
+</script>
+</body>
+</html>
+<!-- EOF templates/base.html -->
