@@ -3,12 +3,13 @@
 const PivotWizard = {
     data: [],
     fields: [],
-    config: { rows: [], cols: [], vals: [], filters: [], totalOverrides: {}, rowTotalOverride: 'default', showRowTotals: null, showColTotals: null },
+    config: { rows: [], cols: [], vals: [], filters: [], totalOverrides: {}, rowTotalOverride: 'default', showRowTotals: null, showColTotals: null, rowDateGroups: {} },
     filterStates: {},
     sortState: { field: null, dir: 'asc' },
     activeFilterField: null,
     activeTotalOverrideKey: null,
     activeTotalOverrideScope: 'col',
+    activeRowDateField: null,
     initialized: false,
 
     // Kart Ekleme / Düzenleme Ayarları
@@ -36,6 +37,12 @@ const PivotWizard = {
                 if (totalPopover && totalPopover.style.display !== 'none') {
                     if (!totalPopover.contains(e.target) && !e.target.closest('.pivot-total-gear')) {
                         this.closeTotalAggPopover();
+                    }
+                }
+                const rowDatePopover = document.getElementById('pivot-row-date-popover');
+                if (rowDatePopover && rowDatePopover.style.display !== 'none') {
+                    if (!rowDatePopover.contains(e.target) && !e.target.closest('.pivot-row-date-gear')) {
+                        this.closeRowDatePopover();
                     }
                 }
             });
@@ -123,6 +130,13 @@ const PivotWizard = {
 </div>
 <div id="pivot-total-agg-options" style="display:flex; flex-direction:column; gap:2px;"></div>
 </div>
+<div id="pivot-row-date-popover" style="display:none; position:fixed; background:#222; border:1px solid #f1c40f; border-radius:4px; padding:6px; z-index:10005; min-width:150px; box-shadow:0 4px 12px rgba(0,0,0,0.8); flex-direction:column; gap:3px;">
+<div style="font-weight:bold; color:#f1c40f; font-size:11px; padding-bottom:4px; margin-bottom:2px; border-bottom:1px solid #444; display:flex; justify-content:space-between; align-items:center;">
+<span id="pivot-row-date-title">Tarih Gruplama</span>
+<span style="cursor:pointer; color:#ff4444; font-size:12px;" onclick="PivotWizard.closeRowDatePopover()">✖</span>
+</div>
+<div id="pivot-row-date-options" style="display:flex; flex-direction:column; gap:2px;"></div>
+</div>
 </div>
 <div id="pivot-card-editor-overlay" class="pc-editor-overlay">
 <div class="pc-editor-modal">
@@ -198,6 +212,82 @@ const PivotWizard = {
         return null;
     },
 
+    parseRowDate(str) {
+        if (str === null || str === undefined || str === '') return null;
+        let clean = String(str).trim().split(' ')[0].split('T')[0];
+        let p = clean.split(/[\/\.\-]/);
+        if (p.length !== 3) return null;
+        let y, m, d;
+        if (p[0].length === 4) {
+            y = Number(p[0]); m = Number(p[1]); d = Number(p[2]);
+        } else if (p[2].length === 4) {
+            d = Number(p[0]); m = Number(p[1]); y = Number(p[2]);
+        } else {
+            return null;
+        }
+        if (isNaN(y) || isNaN(m) || isNaN(d) || m < 1 || m > 12 || d < 1 || d > 31) return null;
+        let dt = new Date(y, m - 1, d);
+        if (isNaN(dt.getTime())) return null;
+        return dt;
+    },
+
+    isDateField(field) {
+        for (let i = 0; i < this.data.length; i++) {
+            let val = this.data[i][field];
+            if (val !== null && val !== undefined && String(val).trim() !== '') {
+                let sVal = String(val).trim();
+                if (/^\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{4}([T\s]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)?$/.test(sVal) ||
+                    /^\d{4}[\/\.\-]\d{1,2}[\/\.\-]\d{1,2}([T\s]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?Z?)?$/.test(sVal)) {
+                    return this.parseRowDate(sVal) !== null;
+                }
+                return false;
+            }
+        }
+        return false;
+    },
+
+    getISOWeekInfo(date) {
+        const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+        const dayNum = d.getUTCDay() || 7;
+        d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+        return { year: d.getUTCFullYear(), week: weekNo };
+    },
+
+    formatRowDateGroup(rawVal, mode) {
+        if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+            return { label: '(Boş)', sortKey: Infinity };
+        }
+        const dt = this.parseRowDate(rawVal);
+        if (!dt) {
+            return { label: String(rawVal), sortKey: null };
+        }
+        const y = dt.getFullYear();
+        const m = dt.getMonth();
+        const d = dt.getDate();
+        const monthNames = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+        switch (mode) {
+            case 'day': {
+                const dd = String(d).padStart(2, '0');
+                const mm = String(m + 1).padStart(2, '0');
+                return { label: `${dd}/${mm}/${y}`, sortKey: y * 10000 + (m + 1) * 100 + d };
+            }
+            case 'week': {
+                const info = this.getISOWeekInfo(dt);
+                return { label: `${info.week}. Hafta (${info.year})`, sortKey: info.year * 100 + info.week };
+            }
+            case 'month': {
+                return { label: `${monthNames[m]} ${y}`, sortKey: y * 100 + (m + 1) };
+            }
+            case 'year': {
+                return { label: String(y), sortKey: y };
+            }
+            default:
+                return { label: String(rawVal), sortKey: null };
+        }
+    },
+
     detectDataSource() {
         if (this.editingCardSource) return this.editingCardSource;
         const href = (window.location.pathname + ' ' + window.location.href).toLowerCase();
@@ -229,6 +319,7 @@ const PivotWizard = {
         if (!this.config.rowTotalOverride) this.config.rowTotalOverride = 'default';
         if (this.config.showRowTotals === undefined) this.config.showRowTotals = null;
         if (this.config.showColTotals === undefined) this.config.showColTotals = null;
+        if (!this.config.rowDateGroups) this.config.rowDateGroups = {};
 
         const titleEl = document.getElementById('pivot-modal-title');
         if (titleEl) titleEl.innerText = 'Pivot Sihirbazı';
@@ -257,6 +348,7 @@ const PivotWizard = {
         if (!this.config.rowTotalOverride) this.config.rowTotalOverride = 'default';
         if (this.config.showRowTotals === undefined) this.config.showRowTotals = null;
         if (this.config.showColTotals === undefined) this.config.showColTotals = null;
+        if (!this.config.rowDateGroups) this.config.rowDateGroups = {};
         this.filterStates = JSON.parse(JSON.stringify(cardObj.filterStates || {}));
         this.sortState = JSON.parse(JSON.stringify(cardObj.sortState || { field: null, dir: 'asc' }));
 
@@ -274,6 +366,7 @@ const PivotWizard = {
         document.getElementById('pivot-overlay').style.display = 'none';
         this.closePopover();
         this.closeTotalAggPopover();
+        this.closeRowDatePopover();
         this.closeCardEditor();
     },
 
@@ -285,6 +378,71 @@ const PivotWizard = {
     closeTotalAggPopover() {
         let p = document.getElementById('pivot-total-agg-popover');
         if (p) p.style.display = 'none';
+    },
+
+    closeRowDatePopover() {
+        let p = document.getElementById('pivot-row-date-popover');
+        if (p) p.style.display = 'none';
+    },
+
+    openRowDatePopover(field, e) {
+        e.stopPropagation();
+        this.closePopover();
+        this.closeTotalAggPopover();
+        if (!this.config.rowDateGroups) this.config.rowDateGroups = {};
+        this.activeRowDateField = field;
+
+        const current = this.config.rowDateGroups[field] || 'raw';
+        const titleEl = document.getElementById('pivot-row-date-title');
+        if (titleEl) titleEl.innerText = `${field} (Gruplama)`;
+
+        const options = [
+            { id: 'raw', label: 'Varsayılan (Ham)' },
+            { id: 'day', label: 'Gün' },
+            { id: 'week', label: 'Hafta' },
+            { id: 'month', label: 'Ay' },
+            { id: 'year', label: 'Yıl' }
+        ];
+
+        const optsContainer = document.getElementById('pivot-row-date-options');
+        optsContainer.innerHTML = options.map(o => {
+            const isSelected = o.id === current;
+            const bg = isSelected ? '#004d40' : 'transparent';
+            const color = isSelected ? '#00e676' : '#ddd';
+            const fw = isSelected ? 'bold' : 'normal';
+            return `<div onclick="PivotWizard.setRowDateGroup('${o.id}')" style="padding:4px 8px; font-size:11px; cursor:pointer; border-radius:3px; background:${bg}; color:${color}; font-weight:${fw};" onmouseover="if('${o.id}'!=='${current}') this.style.background='#333'" onmouseout="if('${o.id}'!=='${current}') this.style.background='transparent'">${o.label}</div>`;
+        }).join('');
+
+        const p = document.getElementById('pivot-row-date-popover');
+        p.style.display = 'flex';
+        const rect = e.currentTarget.getBoundingClientRect();
+        const popW = p.offsetWidth || 155;
+        const popH = p.offsetHeight || 165;
+
+        let top = rect.bottom + 4;
+        if (top + popH > window.innerHeight - 10) {
+            top = Math.max(10, rect.top - popH - 4);
+        }
+        let left = rect.left;
+        if (left + popW > window.innerWidth - 10) {
+            left = Math.max(10, window.innerWidth - popW - 10);
+        }
+        p.style.top = top + 'px';
+        p.style.left = left + 'px';
+    },
+
+    setRowDateGroup(mode) {
+        if (!this.config.rowDateGroups) this.config.rowDateGroups = {};
+        if (this.activeRowDateField) {
+            if (mode === 'raw') {
+                delete this.config.rowDateGroups[this.activeRowDateField];
+            } else {
+                this.config.rowDateGroups[this.activeRowDateField] = mode;
+            }
+        }
+        this.closeRowDatePopover();
+        this.refreshZonesUI();
+        this.computeAndRender();
     },
 
     isSingleCellPivot(cfg, root, sortedColKeys) {
@@ -331,6 +489,7 @@ const PivotWizard = {
     openTotalAggPopover(colKey, field, e, scope = 'col') {
         e.stopPropagation();
         this.closePopover();
+        this.closeRowDatePopover();
         if (!this.config.totalOverrides) this.config.totalOverrides = {};
         this.activeTotalOverrideScope = scope;
 
@@ -410,6 +569,9 @@ const PivotWizard = {
             this.config.rows = this.config.rows.filter(f => f !== field);
             this.config.cols = this.config.cols.filter(f => f !== field);
             this.config.vals = this.config.vals.filter(v => v.field !== field);
+            if (targetZone !== 'rows' && this.config.rowDateGroups) {
+                delete this.config.rowDateGroups[field];
+            }
             if (targetZone === 'vals') {
                 this.config.vals.push({ field: field, type: 'sum', weightFields: [] });
             } else {
@@ -430,6 +592,9 @@ const PivotWizard = {
             }
         } else {
             this.config[zone] = this.config[zone].filter(f => f !== field);
+            if (zone === 'rows' && this.config.rowDateGroups) {
+                delete this.config.rowDateGroups[field];
+            }
         }
         if (zone === 'filters') {
             delete this.filterStates[field];
@@ -490,7 +655,19 @@ const PivotWizard = {
     },
 
     buildDraggableItem(field, zone) {
-        return `<div class="pivot-item" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${field}')">${field}<span class="close-icon" onclick="PivotWizard.removeField('${field}', '${zone}')">&times;</span></div>`;
+        const fEsc = String(field).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        let dateGearHtml = '';
+        if (zone === 'rows' && this.isDateField(field)) {
+            const gMode = (this.config.rowDateGroups && this.config.rowDateGroups[field]) || 'raw';
+            const shortMap = { day: 'Gün', week: 'Hafta', month: 'Ay', year: 'Yıl' };
+            const fullMap = { raw: 'Varsayılan (Ham)', day: 'Gün', week: 'Hafta', month: 'Ay', year: 'Yıl' };
+            const badgeText = gMode !== 'raw' ? ` (${shortMap[gMode]})` : '';
+            const gearStyle = gMode !== 'raw'
+                ? 'color:#f1c40f; font-size:10px; margin-left:5px; cursor:pointer; font-weight:bold; user-select:none;'
+                : 'font-size:10px; margin-left:5px; cursor:pointer; opacity:0.85; user-select:none;';
+            dateGearHtml = `<span class="pivot-row-date-gear" style="${gearStyle}" title="Tarih Gruplama: ${fullMap[gMode] || 'Varsayılan'}" onclick="PivotWizard.openRowDatePopover('${fEsc}', event)">${badgeText} ⚙️</span>`;
+        }
+        return `<div class="pivot-item" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${fEsc}')">${field}${dateGearHtml}<span class="close-icon" onclick="PivotWizard.removeField('${fEsc}', '${zone}')">&times;</span></div>`;
     },
 
     getOpText(op, v1, v2) {
@@ -562,7 +739,7 @@ const PivotWizard = {
             let val = this.data[i][field];
             if (val !== null && val !== undefined && val !== '') {
                 let sVal = String(val).trim();
-                if (/^\d{2}[\/\.\-]\d{2}[\/\.\-]\d{4}$/.test(sVal) || /^\d{4}[\/\.\-]\d{2}[\/\.\-]\d{2}$/.test(sVal)) {
+                if (/^\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{4}([T\s]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)?$/.test(sVal) || /^\d{4}[\/\.\-]\d{1,2}[\/\.\-]\d{1,2}([T\s]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?Z?)?$/.test(sVal)) {
                     isDate = true;
                 } else {
                     let cleanNum = sVal.replace(/\./g, '').replace(',', '.');
@@ -578,6 +755,7 @@ const PivotWizard = {
 
     openPopover(field, e) {
         this.closeTotalAggPopover();
+        this.closeRowDatePopover();
         this.activeFilterField = field;
         let p = document.getElementById('pivot-filter-popover');
         let type = this.detectType(field);
@@ -769,6 +947,7 @@ const PivotWizard = {
         const colField = (cfg.cols || [])[0];
         const vals = cfg.vals || [];
         const rows = cfg.rows || [];
+        const rowDateGroups = cfg.rowDateGroups || {};
 
         const applyAggLocal = (aggContainer, colKey, row) => {
             if (!aggContainer[colKey]) aggContainer[colKey] = {};
@@ -811,9 +990,19 @@ const PivotWizard = {
             let current = root;
             aggregateNodeLocal(current, row);
             rows.forEach(rowField => {
-                let val = row[rowField];
-                if (val === undefined || val === null || val === '') val = '(Boş)';
-                if (!current.children[val]) current.children[val] = { key: val, children: {}, aggregates: {} };
+                let rawVal = row[rowField];
+                let val;
+                let sortKey = null;
+                const dateMode = rowDateGroups[rowField];
+                if (dateMode && dateMode !== 'raw') {
+                    const grouped = this.formatRowDateGroup(rawVal, dateMode);
+                    val = grouped.label;
+                    sortKey = grouped.sortKey;
+                } else {
+                    val = rawVal;
+                    if (val === undefined || val === null || val === '') val = '(Boş)';
+                }
+                if (!current.children[val]) current.children[val] = { key: val, sortKey: sortKey, children: {}, aggregates: {} };
                 current = current.children[val];
                 aggregateNodeLocal(current, row);
             });
@@ -950,6 +1139,9 @@ const PivotWizard = {
         let dir = sortState.dir === 'asc' ? 1 : -1;
         if (sortState.field === '__rowLabels') {
             arr.sort((a, b) => {
+                if (typeof a.sortKey === 'number' && typeof b.sortKey === 'number') {
+                    return (a.sortKey > b.sortKey ? 1 : (a.sortKey < b.sortKey ? -1 : 0)) * dir;
+                }
                 let numA = parseFloat(String(a.key).replace(/\./g, '').replace(',', '.'));
                 let numB = parseFloat(String(b.key).replace(/\./g, '').replace(',', '.'));
                 if (!isNaN(numA) && !isNaN(numB)) return (numA > numB ? 1 : (numA < numB ? -1 : 0)) * dir;
@@ -965,7 +1157,12 @@ const PivotWizard = {
                 return (vA > vB ? 1 : (vA < vB ? -1 : 0)) * dir;
             });
         } else {
-            arr.sort((a, b) => String(a.key).localeCompare(String(b.key)));
+            arr.sort((a, b) => {
+                if (typeof a.sortKey === 'number' && typeof b.sortKey === 'number') {
+                    return a.sortKey - b.sortKey;
+                }
+                return String(a.key).localeCompare(String(b.key));
+            });
         }
         node.sortedChildren = arr;
         arr.forEach(c => this.sortTreeWithState(c, cfg, sortState));
@@ -1584,10 +1781,11 @@ const PivotWizard = {
     },
 
     clearAll() {
-        this.config = { rows: [], cols: [], vals: [], filters: [], totalOverrides: {}, rowTotalOverride: 'default', showRowTotals: null, showColTotals: null };
+        this.config = { rows: [], cols: [], vals: [], filters: [], totalOverrides: {}, rowTotalOverride: 'default', showRowTotals: null, showColTotals: null, rowDateGroups: {} };
         this.filterStates = {};
         this.sortState = { field: null, dir: 'asc' };
         this.closeTotalAggPopover();
+        this.closeRowDatePopover();
         this.refreshZonesUI();
         this.computeAndRender();
     },
@@ -1636,6 +1834,7 @@ const PivotWizard = {
                 if (!this.config.rowTotalOverride) this.config.rowTotalOverride = 'default';
                 if (this.config.showRowTotals === undefined) this.config.showRowTotals = null;
                 if (this.config.showColTotals === undefined) this.config.showColTotals = null;
+                if (!this.config.rowDateGroups) this.config.rowDateGroups = {};
                 this.filterStates = data.filterStates;
                 this.refreshZonesUI();
                 this.computeAndRender();
