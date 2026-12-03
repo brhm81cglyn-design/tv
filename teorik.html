@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Majula - Teorik Swap Getirileri{% endblock %}
+
+{% block content %}
+<div class="row g-1">
+    <div class="col-md-12 d-flex flex-column">
+        <div class="box-title" style="background:#004d40; color:#fff; text-align: center; padding: 5px 10px; font-size: 10px; height: 25px; flex-shrink: 0;">
+            DEPO ORANLARINA GÖRE SWAP GETİRİLERİ (MİD ORANDAN)
+        </div>
+
+        <div class="limit-scroll-area flex-grow-1 mt-1" style="height: calc(100vh - 80px); overflow: auto; border: 1px solid #333; background: #161616;">
+            <table class="w-100 text-white" style="font-size: 10px; white-space: nowrap;">
+                <thead style="position: sticky; top: 0; background: #222; z-index: 1;">
+                    <tr style="border-bottom: 1px solid #444;">
+                        {% for col in columns %}
+                        <th class="text-center" style="padding: 6px 12px; border-right: 1px solid #333;">{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in data %}
+                    <tr style="border-bottom: 1px solid #333; height: 24px; background: {% if loop.index % 2 == 0 %}#1a1a1a{% else %}#111{% endif %};">
+                        {% for col in columns %}
+                        <td class="text-center" style="padding: 4px 12px; border-right: 1px solid #333;">{{ row[col] }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="100%" class="text-center text-muted" style="padding: 20px;">
+                            Veri Bekleniyor...
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

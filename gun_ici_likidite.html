@@ -1,0 +1,574 @@
+<!-- templates/gun_ici_likidite.html -->
+{% extends "base.html" %}
+{% block title %}Majula - Gün İçi Likidite{% endblock %}
+{% block content %}
+<!-- SheetJS Kütüphanesi -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+    .export-btn {
+        background-color: #008744; color: white; border: none; padding: 6px 10px;
+        width: 100%; font-size: 11px; font-weight: bold; cursor: pointer;
+        margin-bottom: 10px; border-radius: 4px; text-align: center;
+    }
+    .export-btn:hover { background-color: #006c36; }
+
+    .pozisyon-btn {
+        background-color: #2980b9; color: white; border: none; padding: 6px 10px;
+        width: 100%; font-size: 11px; font-weight: bold; cursor: pointer;
+        margin-top: 10px; border-radius: 4px; text-align: center;
+    }
+    .pozisyon-btn:hover { background-color: #1c5980; }
+
+    /* Modal Styles */
+    .poz-modal {
+        display: none; position: fixed; z-index: 9999; left: 0; top: 0;
+        width: 100%; height: 100%; overflow: hidden; background-color: rgba(0,0,0,0.8);
+    }
+    .poz-modal-content {
+        background-color: #121212; margin: 1% auto; padding: 15px;
+        border: 1px solid #444; width: 98%; height: 96%; color: #fff;
+        display: flex; flex-direction: column; overflow-x: auto;
+    }
+    .poz-close {
+        color: #aaa; float: right; font-size: 28px; font-weight: bold; text-align: right; cursor: pointer;
+    }
+    .poz-close:hover { color: #fff; }
+
+    .poz-columns-container {
+        display: flex; flex-direction: row; gap: 15px; height: 100%;
+        overflow-y: hidden; overflow-x: auto; min-width: max-content;
+    }
+    .poz-col {
+        display: flex; flex-direction: column; gap: 10px; height: 100%; overflow-y: auto; width: 260px;
+    }
+    .poz-col.calc-col { width: 650px; } 
+
+    .poz-table-wrapper { background: #1e1e1e; border-radius: 5px; padding: 8px; }
+    .poz-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+    .poz-table th { background-color: #333; color: #f1c40f; padding: 5px; text-align: left; position: sticky; top: 0; z-index: 1;}
+    .poz-table td { border-bottom: 1px solid #333; padding: 4px; }
+    .poz-table tr:hover { background-color: #2a2a2a; cursor: pointer; }
+
+    /* Calc Table specific styles */
+    .calc-table input {
+        width: 100%; background: #263238; color: #fff; border: 1px solid #455a64;
+        padding: 4px; border-radius: 3px; outline: none; font-size: 11px;
+    }
+    .calc-table .text-right input { text-align: right; }
+    .calc-action-btn { font-size: 9px; padding: 3px 5px; cursor: pointer; border: none; border-radius: 3px; background: #444; color: #fff;}
+    .calc-action-btn:hover { background: #666; }
+    .btn-topla { background: #2e7d32; }
+    .btn-cikar { background: #d32f2f; }
+    .btn-delete { background: #f39c12; }
+    .calc-row-green { background-color: rgba(46, 125, 50, 0.4) !important; }
+    .calc-row-red { background-color: rgba(211, 47, 47, 0.4) !important; }
+</style>
+
+<div class="likidite-container">
+    <div class="likidite-left-col">
+        <button class="export-btn" onclick="exportLikiditeDurumuToExcel()">Excel'e Çıktı Ver</button>
+
+        <div class="likidite-box">
+            <div class="box-title" style="font-size: 11px;">ORTALAMA LİKİDİTE (TOPLAM)</div>
+            <table class="likidite-table">
+                <tbody>
+                    <tr>
+                        <td>7 GÜNLÜK ORT.</td>
+                        <td class="text-right {% if ozet.avg_7_is_neg %}negative-val{% endif %}">{{ ozet.avg_7 }}</td>
+                    </tr>
+                    <tr>
+                        <td>14 GÜNLÜK ORT.</td>
+                        <td class="text-right {% if ozet.avg_14_is_neg %}negative-val{% endif %}">{{ ozet.avg_14 }}</td>
+                    </tr>
+                    <tr>
+                        <td>30 GÜNLÜK ORT.</td>
+                        <td class="text-right {% if ozet.avg_30_is_neg %}negative-val{% endif %}">{{ ozet.avg_30 }}</td>
+                    </tr>
+                    <tr>
+                        <td>90 GÜNLÜK ORT.</td>
+                        <td class="text-right {% if ozet.avg_90_is_neg %}negative-val{% endif %}">{{ ozet.avg_90 }}</td>
+                    </tr>
+                    <tr>
+                        <td>180 GÜNLÜK ORT.</td>
+                        <td class="text-right {% if ozet.avg_180_is_neg %}negative-val{% endif %}">{{ ozet.avg_180 }}</td>
+                    </tr>
+                    <tr>
+                        <td>365 GÜNLÜK ORT.</td>
+                        <td class="text-right {% if ozet.avg_365_is_neg %}negative-val{% endif %}">{{ ozet.avg_365 }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="likidite-box row-gil-box">
+            <table class="likidite-table">
+                <tbody>
+                    <tr style="background: transparent; font-weight: bold;">
+                        <td style="color: #00e676; font-size: 11px;">GİL İMKANI</td>
+                        <td class="text-right {% if ozet.gil_imkani_is_neg %}negative-val{% endif %}" style="color: #00e676; font-size: 11px;">{{ ozet.gil_imkani }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="likidite-box">
+            <div class="box-title" style="font-size: 11px;">ZORUNLU KARŞILIK</div>
+            <div class="likidite-no-scroll">
+                <table class="likidite-table">
+                    <thead>
+                        <tr>
+                            <th>GÜN</th>
+                            <th>TARİH</th>
+                            <th>TOPLAM TUTAR</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in zk_gerceklesen %}
+                        <tr>
+                            <td style="text-align: center;">{{ r.GUN }}</td>
+                            <td style="text-align: center;">{{ r.TARIH }}</td>
+                            <td class="text-right">{{ r.TOPLAM_TUTAR }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="likidite-box">
+            <div class="box-title" style="font-size: 11px;">ASGARİ/AZAMİ KARŞILIK</div>
+            <table class="likidite-table">
+                <thead>
+                    <tr>
+                        <th>YÖN</th>
+                        <th>TOPLAM TUTAR</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in zk_aralik %}
+                    <tr>
+                        <td style="font-weight: bold; color: #f1c40f;">{{ r.ARALIK }}</td>
+                        <td class="text-right" style="font-weight: bold;">{{ r.TOPLAM_TUTAR }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="likidite-box">
+            <div class="box-title" style="font-size: 11px;">MARGIN CALLS</div>
+            <table class="likidite-table">
+                <thead>
+                    <tr>
+                        <th>MÜŞTERİ</th>
+                        <th>FEC</th>
+                        <th class="text-right">TUTAR</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in mc_data %}
+                    <tr>
+                        <td>{{ r.MÜŞTERİ }}</td>
+                        <td>{{ r.FEC }}</td>
+                        <td class="text-right">{{ r.TUTAR_FMT }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <button id="btnPozHesapla" class="pozisyon-btn" onclick="openPozModal()">POZİSYON HESAPLAMA</button>
+    </div>
+
+    <div class="likidite-right-col">
+        <div class="likidite-box" style="flex: none;">
+            <div class="box-title" style="font-size: 11px; text-align: left; padding-left: 10px;">LİKİDİTE DURUMU</div>
+            <div class="likidite-wide-scroll">
+                <table class="likidite-table sticky-first-col" id="likidite-durum-table">
+                    <thead>
+                        <tr>
+                            {% for col in ld_cols %}
+                            <th>{{ col }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in ld_data %}
+                        <tr class="{% if loop.last %}row-summary-total{% endif %}">
+                            {% for col in ld_cols %}
+                            <td class="{% if not loop.first %}text-right{% endif %}">{{ r[col] }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- POZİSYON HESAPLAMA MODAL -->
+<div id="pozModal" class="poz-modal">
+    <div class="poz-modal-content">
+        <span class="poz-close" onclick="closePozModal()">&times;</span>
+        <div class="poz-columns-container">
+
+            <!-- Kolon 1: Gil & ZK & Asgari & MC -->
+            <div class="poz-col">
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">GİL İMKANI</div>
+                    <table class="poz-table">
+                        <tbody>
+                            <tr>
+                                <td>GİL İMKANI</td>
+                                <td class="text-right">{{ ozet.gil_imkani }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">ZORUNLU KARŞILIK</div>
+                    <table class="poz-table">
+                        <thead><tr><th>GÜN</th><th>TARİH</th><th>TOPLAM TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in zk_gerceklesen %}
+                            <tr><td>{{ r.GUN }}</td><td>{{ r.TARIH }}</td><td class="text-right">{{ r.TOPLAM_TUTAR }}</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">ASGARİ/AZAMİ KARŞILIK</div>
+                    <table class="poz-table">
+                        <thead><tr><th>YÖN</th><th>TOPLAM TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in zk_aralik %}
+                            <tr><td>{{ r.ARALIK }}</td><td class="text-right">{{ r.TOPLAM_TUTAR }}</td></tr>
+                            {% endfor %}
+                            <tr style="font-weight: bold; color: #3498db;">
+                                <td>ORTALAMA</td>
+                                <td class="text-right">{{ zk_aralik_avg }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">MARGIN CALLS</div>
+                    <table class="poz-table">
+                        <thead><tr><th>MÜŞTERİ</th><th>FEC</th><th class="text-right">TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in mc_data %}
+                            <tr ondblclick="addCalcRow('{{ r.MÜŞTERİ }}', '{{ r.TUTAR_FMT }}')" draggable="true" ondragstart="dragData(event, '{{ r.MÜŞTERİ }}', '{{ r.TUTAR_FMT }}')">
+                                <td>{{ r.MÜŞTERİ }}</td>
+                                <td>{{ r.FEC }}</td>
+                                <td class="text-right">{{ r.TUTAR_FMT }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Kolon 2: Sağlama (TRY LİKİDİTE) -->
+            <div class="poz-col">
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">TRY LİKİDİTE</div>
+                    <table class="poz-table">
+                        <thead><tr><th>TRY</th><th class="text-right">TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in saglama_data %}
+                            <tr ondblclick="addCalcRow('{{ r.TRY }}', '{{ r.TUTAR_FMT }}')" draggable="true" ondragstart="dragData(event, '{{ r.TRY }}', '{{ r.TUTAR_FMT }}')">
+                                <td>{{ r.TRY }}</td>
+                                <td class="text-right">{{ r.TUTAR_FMT }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr style="background-color: #333; font-weight: bold;" ondblclick="addCalcRow('TRY TOPLAM', '{{ saglama_total }}')" draggable="true" ondragstart="dragData(event, 'TRY TOPLAM', '{{ saglama_total }}')">
+                                <td>TRY TOPLAM</td>
+                                <td class="text-right">{{ saglama_total }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Kolon 3: Repolar -->
+            <div class="poz-col">
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">REPOLAR</div>
+                    <table class="poz-table">
+                        <thead><tr><th>AFC</th><th>YÖN</th><th class="text-right">TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in repo_data %}
+                            <tr {% if r.TİP == 2 or r.TİP == '2' %}style="background-color: rgba(46, 125, 50, 0.5);"{% endif %} 
+                                ondblclick="addCalcRow('{{ r.AFC }}', '{{ r.TUTAR_FMT }}')" 
+                                draggable="true" ondragstart="dragData(event, '{{ r.AFC }}', '{{ r.TUTAR_FMT }}')">
+                                <td>{{ r.AFC }}</td>
+                                <td>{{ r.YÖN }}</td>
+                                <td class="text-right">{{ r.TUTAR_FMT }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Kolon 4: PP İşlemler ve Swaplar Alt Alta -->
+            <div class="poz-col">
+                <!-- PP İŞLEMLER -->
+                <div class="poz-table-wrapper">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">PP İŞLEMLER</div>
+                    <table class="poz-table">
+                        <thead><tr><th>MÜŞTERİ</th><th>ÜRÜN</th><th class="text-right">TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in mm_data %}
+                            <tr {% if r.TİP == 2 or r.TİP == '2' %}style="background-color: rgba(46, 125, 50, 0.5);"{% endif %} 
+                                ondblclick="addCalcRow('{{ r.MÜŞTERİ }}', '{{ r.TUTAR_FMT }}')" 
+                                draggable="true" ondragstart="dragData(event, '{{ r.MÜŞTERİ }}', '{{ r.TUTAR_FMT }}')">
+                                <td>{{ r.MÜŞTERİ }}</td>
+                                <td>{{ r.ÜRÜN }}</td>
+                                <td class="text-right">{{ r.TUTAR_FMT }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- SWAPLAR -->
+                <div class="poz-table-wrapper" style="margin-top: 15px;">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px;">SWAPLAR</div>
+                    <table class="poz-table">
+                        <thead><tr><th>MÜŞTERİ</th><th>ÇİFT</th><th class="text-right">TUTAR</th></tr></thead>
+                        <tbody>
+                            {% for r in swap_data %}
+                            <tr {% if r.TİP == 2 or r.TİP == '2' %}style="background-color: rgba(46, 125, 50, 0.5);"{% endif %} 
+                                ondblclick="addCalcRow('{{ r.MÜŞTERİ }}', '{{ r.TUTAR_FMT }}')" 
+                                draggable="true" ondragstart="dragData(event, '{{ r.MÜŞTERİ }}', '{{ r.TUTAR_FMT }}')">
+                                <td>{{ r.MÜŞTERİ }}</td>
+                                <td>{{ r.ÇİFT }}</td>
+                                <td class="text-right">{{ r.TUTAR_FMT }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Kolon 5: HESAPLAMA ALANI -->
+            <div class="poz-col calc-col">
+                <div class="poz-table-wrapper" style="min-height: 200px;">
+                    <div class="box-title" style="font-size: 11px; margin-bottom: 5px; color: #3498db;">HESAPLAMA</div>
+                    <table class="poz-table calc-table" id="calcTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 130px;">İŞLEM</th>
+                                <th>AÇIKLAMA</th>
+                                <th class="text-right">TUTAR</th>
+                                <th style="width: 60px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="calcBody">
+                            <!-- Satırlar dinamik eklenecek -->
+                        </tbody>
+                        <tfoot>
+                            <tr style="background-color: #333; font-weight: bold;">
+                                <td></td>
+                                <td>TOPLAM</td>
+                                <td class="text-right" id="calcTotalSum">0,00</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+
+                    <div style="text-align: center; margin-top: 15px; padding: 10px; border: 2px dashed #444; border-radius: 5px;" 
+                         ondrop="dropData(event)" ondragover="allowDrop(event)">
+                        <button onclick="addCalcRow('', '0,00')" style="background: #2980b9; color: #fff; border: none; padding: 5px 15px; border-radius: 5px; font-size: 14px; cursor: pointer;">+</button>
+                        <div style="font-size: 9px; color: #888; margin-top: 5px;">Satır eklemek için buraya sürükleyin veya çift tıklayın</div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+// --- Excel Çıktı Fonksiyonu ---
+function exportLikiditeDurumuToExcel() {
+    try {
+        const table = document.getElementById('likidite-durum-table');
+        if (!table) return;
+
+        const ws = XLSX.utils.table_to_sheet(table, {raw: true});
+
+        for (let key in ws) {
+            if (key[0] === '!') continue;
+            let cell = ws[key];
+            if (cell.t === 's') {
+                let textVal = cell.v.trim();
+                if (textVal === '-') {
+                    cell.t = 'n';
+                    cell.v = 0;
+                    cell.z = '#,##0.00';
+                } else {
+                    let isDate = /^\d{2}[\/\.\-]\d{2}[\/\.\-]\d{4}$/.test(textVal) || /^\d{4}[\/\.\-]\d{2}[\/\.\-]\d{2}$/.test(textVal);
+                    if (!isDate) {
+                        let cleanNum = textVal.replace(/\./g, '').replace(',', '.');
+                        if (cleanNum !== '' && !isNaN(Number(cleanNum)) && !isNaN(parseFloat(cleanNum))) {
+                            cell.t = 'n';
+                            cell.v = parseFloat(cleanNum);
+                            cell.z = '#,##0.00';
+                        }
+                    }
+                }
+            }
+        }
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Likidite Durumu");
+        XLSX.writeFile(wb, 'Likidite_Durumu.xlsx');
+    } catch (err) {
+        console.error("Excel çıktısı alınırken hata oluştu:", err);
+    }
+}
+
+// --- Modal Fonksiyonları ---
+function openPozModal() { document.getElementById("pozModal").style.display = "block"; if(document.getElementById("calcBody").children.length === 0) addCalcRow('', '0,00'); }
+function closePozModal() { document.getElementById("pozModal").style.display = "none"; }
+window.onclick = function(event) { if (event.target == document.getElementById("pozModal")) closePozModal(); }
+
+// --- HESAPLAMA Algoritmaları ---
+function parseTrFloat(str) {
+    if(!str) return 0;
+    let s = str.toString().replace(/\./g, '').replace(',', '.');
+    let f = parseFloat(s);
+    return isNaN(f) ? 0 : f;
+}
+function formatTrFloat(val) {
+    return val.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function addCalcRow(desc, tutarFmt) {
+    let tbody = document.getElementById("calcBody");
+
+    // Güvenli değer ataması
+    desc = desc || "";
+    tutarFmt = tutarFmt || "0,00";
+
+    // Eğer tabloda sadece 1 satır varsa, ve bu eklediğimiz placeholder (boş) bir satırsa, 
+    // dışarıdan dolu veri geldiğinde bu boş satırı silip yerine yeni veriyi yazarız.
+    if (tbody.children.length === 1 && (desc !== "" || tutarFmt !== "0,00")) {
+        let firstRow = tbody.children[0];
+        let descVal = firstRow.querySelector(".calc-desc").value;
+        let valInput = firstRow.querySelector(".calc-val").value;
+        if (descVal === "" && (valInput === "0,00" || valInput === "0" || valInput === "")) {
+            firstRow.remove();
+        }
+    }
+
+    let tr = document.createElement("tr");
+    tr.className = "calc-row calc-row-green";
+
+    // TOPLA solda, ÇIKAR sağda olacak şekilde yerleşti
+    tr.innerHTML = `
+        <td>
+            <button class="calc-action-btn btn-delete" onclick="removeCalcRow(this)">X</button>
+            <button class="calc-action-btn btn-topla" onclick="toggleCalcSign(this, 1)" style="border: 1px solid #fff;">TOPLA</button>
+            <button class="calc-action-btn btn-cikar" onclick="toggleCalcSign(this, -1)">ÇIKAR</button>
+        </td>
+        <td><input type="text" class="calc-desc" value="${desc}"></td>
+        <td class="text-right"><input type="text" class="calc-val" value="${tutarFmt}" data-sign="1" data-abs="${tutarFmt}" onblur="formatCalcInput(this)" onkeyup="updateCalcTotal()"></td>
+        <td><button class="calc-action-btn" onclick="clearCalcRow(this)">TEMİZLE</button></td>
+    `;
+    tbody.appendChild(tr);
+    updateCalcTotal();
+}
+
+function removeCalcRow(btn) {
+    let tbody = document.getElementById("calcBody");
+    if(tbody.children.length <= 1) {
+        clearCalcRow(btn); // Son satırsa sadece temizle
+    } else {
+        let tr = btn.closest("tr");
+        tr.remove();
+        updateCalcTotal();
+    }
+}
+
+function clearCalcRow(btn) {
+    let tr = btn.closest("tr");
+    tr.querySelector(".calc-desc").value = "";
+    let valInput = tr.querySelector(".calc-val");
+    valInput.value = "0,00";
+    valInput.dataset.abs = "0,00";
+    // Sign'ı topla'ya geri döndür
+    toggleCalcSign(tr.querySelector(".btn-topla"), 1);
+}
+
+function toggleCalcSign(btn, sign) {
+    let tr = btn.closest("tr");
+    let valInput = tr.querySelector(".calc-val");
+
+    let toplaBtn = tr.querySelector(".btn-topla");
+    let cikarBtn = tr.querySelector(".btn-cikar");
+
+    let absVal = parseTrFloat(valInput.dataset.abs || valInput.value);
+
+    if(sign === 1) {
+        tr.classList.remove("calc-row-red");
+        tr.classList.add("calc-row-green");
+        toplaBtn.style.border = "1px solid #fff";
+        cikarBtn.style.border = "none";
+        valInput.dataset.sign = "1";
+        valInput.value = formatTrFloat(absVal);
+    } else {
+        tr.classList.remove("calc-row-green");
+        tr.classList.add("calc-row-red");
+        cikarBtn.style.border = "1px solid #fff";
+        toplaBtn.style.border = "none";
+        valInput.dataset.sign = "-1";
+        valInput.value = (absVal === 0) ? "0,00" : "-" + formatTrFloat(absVal);
+    }
+    updateCalcTotal();
+}
+
+function formatCalcInput(input) {
+    let v = parseTrFloat(input.value);
+    let sign = parseInt(input.dataset.sign || 1);
+    let absV = Math.abs(v);
+
+    input.dataset.abs = formatTrFloat(absV);
+
+    if(sign === -1 && absV !== 0) input.value = "-" + formatTrFloat(absV);
+    else input.value = formatTrFloat(absV);
+
+    updateCalcTotal();
+}
+
+function updateCalcTotal() {
+    let total = 0;
+    document.querySelectorAll("#calcBody .calc-val").forEach(input => {
+        let v = parseTrFloat(input.dataset.abs || input.value); // abs deger üzerinden islem yap
+        let sign = parseInt(input.dataset.sign || 1);
+        total += (v * sign);
+    });
+    let totalStr = formatTrFloat(total);
+    if(total < 0 && !totalStr.startsWith('-')) totalStr = "-" + totalStr;
+    document.getElementById("calcTotalSum").innerText = totalStr;
+}
+
+// --- Sürükle ve Bırak (Drag & Drop) ---
+function dragData(ev, desc, tutar) {
+    ev.dataTransfer.setData("desc", desc);
+    ev.dataTransfer.setData("tutar", tutar);
+}
+function allowDrop(ev) {
+    ev.preventDefault();
+}
+function dropData(ev) {
+    ev.preventDefault();
+    var desc = ev.dataTransfer.getData("desc");
+    var tutar = ev.dataTransfer.getData("tutar");
+    if(tutar) addCalcRow(desc, tutar);
+}
+</script>
+{% endblock %}
+<!-- EOF templates/gun_ici_likidite.html -->

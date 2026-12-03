@@ -1,0 +1,704 @@
+<!-- templates/eft_pos.html -->
+{% extends "base.html" %}
+{% block title %}Majula - EFT-PÖS{% endblock %}
+{% block content %}
+<style>
+   .eft-container {
+       display: flex;
+       flex-direction: column;
+       gap: 10px;
+       width: 100%;
+       padding: 4px;
+   }
+   .chart-card {
+       width: 100%;
+       background-color: #1b2226;
+       border: 1px solid #444;
+       border-radius: 4px;
+       padding: 8px 12px;
+       position: relative;
+   }
+   .section-header {
+       font-size: 13px;
+       color: #f1c40f;
+       border-bottom: 1px solid #444;
+       padding-bottom: 4px;
+       margin-bottom: 8px;
+       font-weight: bold;
+       display: flex;
+       justify-content: space-between;
+       align-items: center;
+       min-height: 24px;
+   }
+   .chart-wrapper {
+       width: 100%;
+       height: 270px;
+       position: relative;
+       user-select: none;
+   }
+   #cumulativeChart {
+       width: 100%;
+       height: 100%;
+       display: block;
+       cursor: crosshair;
+   }
+   .chart-tooltip {
+       display: none;
+       position: absolute;
+       background: rgba(20, 26, 30, 0.95);
+       border: 1px solid #f1c40f;
+       color: #fff;
+       padding: 6px 10px;
+       font-size: 11px;
+       border-radius: 4px;
+       pointer-events: none;
+       z-index: 100;
+       white-space: nowrap;
+       box-shadow: 0 2px 10px rgba(0,0,0,0.6);
+   }
+   .zoom-reset-btn {
+       background-color: #e67e22;
+       color: #fff;
+       border: none;
+       padding: 2px 8px;
+       font-size: 11px;
+       font-weight: bold;
+       border-radius: 3px;
+       cursor: pointer;
+   }
+   .zoom-reset-btn:hover {
+       background-color: #d35400;
+   }
+   .table-card {
+       width: 100%;
+       max-height: calc(100vh - 385px);
+       overflow: auto;
+       border: 1px solid #444;
+       border-radius: 4px;
+       background-color: #1b2226;
+   }
+</style>
+<div class="eft-container">
+<!-- ÜST BÖLÜM: BOYDAN BOYA KÜMÜLATİF GRAFİK -->
+<div class="chart-card">
+<div class="section-header">
+<span id="zoomStatusArea" style="display: flex; align-items: center; gap: 8px;">
+<button id="resetZoomBtn" type="button" class="zoom-reset-btn" style="display: none;" onclick="resetZoom()">Zoom Sıfırla</button>
+<span id="zoomRangeLabel" style="font-size: 11px; color: #f1c40f;"></span>
+</span>
+<span id="currentNetBadge" style="font-size: 12px; color: #eee;"></span>
+</div>
+<div class="chart-wrapper" id="chartWrapper">
+<canvas id="cumulativeChart" title="Saat aralığını seçip zoom yapmak için fare ile sürükleyin (Sıfırlamak için çift tıklayın)"></canvas>
+<div id="chartTooltip" class="chart-tooltip"></div>
+</div>
+</div>
+<!-- ALT BÖLÜM: TRANSFERLER LİSTELEME VE KOLON FİLTRELERİ -->
+<div class="table-card">
+<table class="compact-table" id="listeleme-table" style="width: 100%;">
+<thead>
+<tr>
+                   {% for col in generic_cols %}
+<th style="vertical-align: bottom; position: sticky; top: 0; height: 28px; z-index: 11;" id="header-th-{{ loop.index0 }}">
+<span class="sortable" onclick="sortTable({{ loop.index0 }})">{{ col }}</span>
+</th>
+                   {% endfor %}
+</tr>
+<tr class="filter-row">
+                   {% for i in range(generic_cols|length) %}
+<th style="position: sticky; top: 28px; z-index: 12; padding: 1px;">
+<div class="col-filter-wrapper">
+<input type="text" class="col-filter-input" id="col-input-{{ i }}" data-idx="{{ i }}" placeholder="Ara.." onkeyup="debounceFilter()">
+<button type="button" class="clear-col-btn" id="clear-btn-{{ i }}" style="display:none;" onclick="clearColumnFilter({{ i }})">X</button>
+<div class="dropdown" style="position:relative;">
+<button type="button" class="dropdown-btn" onclick="toggleDropdown('dd-{{ i }}')">▼</button>
+<div id="dd-{{ i }}" class="dropdown-content multi-filter-dropdown" data-idx="{{ i }}"></div>
+</div>
+</div>
+</th>
+                   {% endfor %}
+</tr>
+</thead>
+<tbody id="listeleme-body">
+               {% for row in data %}
+<tr data-min="{{ row['_int_min'] }}" data-amt="{{ row['_raw_tutar'] }}">
+                   {% for col in generic_cols %}
+<td class="{% if 'tutar' in col|lower or 'bakiye' in col|lower or 'miktar' in col|lower %}amount-val{% endif %}"
+                       {% if 'tutar' in col|lower and row['_raw_tutar'] < 0 %}style="color: #ff5252; font-weight: bold;"
+                       {% elif 'tutar' in col|lower and row['_raw_tutar'] > 0 %}style="color: #00e676; font-weight: bold;"{% endif %}>
+                       {{ row[col] }}
+</td>
+                   {% endfor %}
+</tr>
+               {% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+<script>
+let tableRowCache = [];
+let filterTimeout;
+// 08:30 (510. dk) başlangıç ve TARİH kolonundaki maksimum saat/dakika bitiş
+const START_MIN = 510;
+const MAX_MIN = Math.max(512, {{ max_min | default(512) }});
+const allTimeSlots = [];
+for (let m = START_MIN; m <= MAX_MIN; m += 2) {
+   let hh = String(Math.floor(m / 60)).padStart(2, '0');
+   let mm = String(m % 60).padStart(2, '0');
+   allTimeSlots.push({ min: m, label: `${hh}:${mm}` });
+}
+if (allTimeSlots[allTimeSlots.length - 1].min < MAX_MIN) {
+   let hh = String(Math.floor(MAX_MIN / 60)).padStart(2, '0');
+   let mm = String(MAX_MIN % 60).padStart(2, '0');
+   allTimeSlots.push({ min: MAX_MIN, label: `${hh}:${mm}` });
+}
+let allChartSeries = [];
+let allPeriodDeltaSeries = [];
+// Zoom durumu ve mouse sürükleme değişkenleri
+let zoomStartMin = null;
+let zoomEndMin = null;
+let isDragging = false;
+let dragStartVisIdx = -1;
+let dragCurrVisIdx = -1;
+function minToLabel(m) {
+   let hh = String(Math.floor(m / 60)).padStart(2, '0');
+   let mm = String(m % 60).padStart(2, '0');
+   return `${hh}:${mm}`;
+}
+function getVisibleData() {
+   let sIdx = 0;
+   let eIdx = allTimeSlots.length - 1;
+   if (zoomStartMin !== null && zoomEndMin !== null) {
+       let foundS = allTimeSlots.findIndex(s => s.min >= zoomStartMin);
+       if (foundS !== -1) sIdx = foundS;
+       for (let i = allTimeSlots.length - 1; i >= 0; i--) {
+           if (allTimeSlots[i].min <= zoomEndMin) {
+               eIdx = i;
+               break;
+           }
+       }
+       if (eIdx <= sIdx) {
+           eIdx = Math.min(allTimeSlots.length - 1, sIdx + 1);
+       }
+   }
+   return {
+       slots: allTimeSlots.slice(sIdx, eIdx + 1),
+       series: allChartSeries.slice(sIdx, eIdx + 1),
+       deltas: allPeriodDeltaSeries.slice(sIdx, eIdx + 1)
+   };
+}
+function mapIntMinToBucket(intMin) {
+   if (intMin <= 512) return Math.min(512, MAX_MIN);
+   if (intMin >= MAX_MIN) return MAX_MIN;
+   let b = (intMin % 2 !== 0) ? (intMin + 1) : intMin;
+   if (b > MAX_MIN) b = MAX_MIN;
+   return b;
+}
+function formatTRMoney(val) {
+   return val.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function formatAxisShort(val) {
+   if (val === 0) return "0";
+   let absV = Math.abs(val);
+   let sign = val < 0 ? "-" : "";
+   if (absV >= 1e9) return sign + (absV / 1e9).toFixed(2).replace('.', ',') + "B";
+   if (absV >= 1e6) return sign + (absV / 1e6).toFixed(1).replace('.', ',') + "M";
+   if (absV >= 1e3) return sign + (absV / 1e3).toFixed(0).replace('.', ',') + "K";
+   return sign + absV.toFixed(0);
+}
+function updateCumulativeChart() {
+   const bucketSums = {};
+   allTimeSlots.forEach(s => { bucketSums[s.min] = 0.0; });
+   tableRowCache.forEach(rowData => {
+       if (rowData.matchesColFilter) {
+           let bMin = mapIntMinToBucket(rowData.intMin);
+           if (bucketSums[bMin] !== undefined) {
+               bucketSums[bMin] += rowData.rawAmt;
+           }
+       }
+   });
+   allChartSeries = [];
+   allPeriodDeltaSeries = [];
+   let runningTotal = 0.0;
+   // 08:30 (510. dk) noktası 0 TL ile başlar, 2'şer dakikalık dilimlerle maksimum tarihe kadar kümülatif ilerler
+   for (let i = 0; i < allTimeSlots.length; i++) {
+       let m = allTimeSlots[i].min;
+       let delta = (i === 0) ? 0.0 : (bucketSums[m] || 0.0);
+       runningTotal += delta;
+       allChartSeries.push(runningTotal);
+       allPeriodDeltaSeries.push(delta);
+   }
+   const badge = document.getElementById("currentNetBadge");
+   if (badge) {
+       let color = runningTotal > 0 ? "#00e676" : (runningTotal < 0 ? "#ff5252" : "#ccc");
+       badge.innerHTML = `ŞU ANA KADAR KÜMÜLATİF: <span style="color:${color}; font-weight:bold;">${formatTRMoney(runningTotal)}</span>`;
+   }
+   const resetBtn = document.getElementById("resetZoomBtn");
+   const rangeLbl = document.getElementById("zoomRangeLabel");
+   if (zoomStartMin !== null && zoomEndMin !== null) {
+       resetBtn.style.display = "inline-block";
+       rangeLbl.innerText = `Seçili Aralık: ${minToLabel(zoomStartMin)} - ${minToLabel(zoomEndMin)}`;
+   } else {
+       resetBtn.style.display = "none";
+       rangeLbl.innerText = "";
+   }
+   drawCanvasChart(-1);
+}
+function drawCanvasChart(hoverIdx) {
+   const canvas = document.getElementById("cumulativeChart");
+   if (!canvas) return;
+   const ctx = canvas.getContext("2d");
+   const dpr = window.devicePixelRatio || 1;
+   const rect = canvas.parentElement.getBoundingClientRect();
+   canvas.width = rect.width * dpr;
+   canvas.height = rect.height * dpr;
+   ctx.scale(dpr, dpr);
+   const W = rect.width;
+   const H = rect.height;
+   ctx.clearRect(0, 0, W, H);
+   const padLeft = 75;
+   const padRight = 24;
+   const padTop = 15;
+   const padBottom = 28;
+   const plotW = W - padLeft - padRight;
+   const plotH = H - padTop - padBottom;
+   const vis = getVisibleData();
+   const vSlots = vis.slots;
+   const vSeries = vis.series;
+   if (plotW <= 0 || plotH <= 0 || vSeries.length === 0) return;
+   let minVal = 0;
+   let maxVal = 0;
+   for (let i = 0; i < vSeries.length; i++) {
+       if (vSeries[i] < minVal) minVal = vSeries[i];
+       if (vSeries[i] > maxVal) maxVal = vSeries[i];
+   }
+   if (minVal === 0 && maxVal === 0) {
+       minVal = -100;
+       maxVal = 100;
+   } else {
+       let span = maxVal - minVal;
+       if (span === 0) span = Math.abs(maxVal) || 100;
+       if (maxVal > 0) maxVal += span * 0.08;
+       if (minVal < 0) minVal -= span * 0.08;
+   }
+   const denom = Math.max(1, vSlots.length - 1);
+   const getX = (idx) => padLeft + (idx / denom) * plotW;
+   const getY = (val) => padTop + ((maxVal - val) / (maxVal - minVal)) * plotH;
+   const zeroY = getY(0);
+   // Yatay Kılavuz Çizgileri ve Y Ekseni Etiketleri
+   ctx.font = "10px sans-serif";
+   ctx.textAlign = "right";
+   ctx.textBaseline = "middle";
+   const yTicks = 6;
+   for (let i = 0; i <= yTicks; i++) {
+       let v = minVal + (maxVal - minVal) * (i / yTicks);
+       let y = getY(v);
+       ctx.strokeStyle = "#2c3840";
+       ctx.lineWidth = 1;
+       ctx.beginPath();
+       ctx.moveTo(padLeft, y);
+       ctx.lineTo(W - padRight, y);
+       ctx.stroke();
+       ctx.fillStyle = "#aaa";
+       ctx.fillText(formatAxisShort(v), padLeft - 6, y);
+   }
+   // 0 TL Başlangıç Referans Çizgisi
+   ctx.save();
+   ctx.strokeStyle = "#f1c40f";
+   ctx.lineWidth = 1.2;
+   ctx.setLineDash([4, 4]);
+   ctx.beginPath();
+   ctx.moveTo(padLeft, zeroY);
+   ctx.lineTo(W - padRight, zeroY);
+   ctx.stroke();
+   ctx.restore();
+   // X Ekseni Saat Kılavuzları (Dinamik aralık + Başlangıç ve Bitiş Saatleri)
+   ctx.textAlign = "center";
+   ctx.textBaseline = "top";
+   const spanMin = vSlots[vSlots.length - 1].min - vSlots[0].min;
+   let stepMin = 60;
+   if (spanMin <= 20) stepMin = 2;
+   else if (spanMin <= 60) stepMin = 4;
+   else if (spanMin <= 180) stepMin = 10;
+   else if (spanMin <= 360) stepMin = 30;
+   const startX = getX(0);
+   const endX = getX(vSlots.length - 1);
+   for (let i = 0; i < vSlots.length; i++) {
+       let m = vSlots[i].min;
+       let isFirst = (i === 0);
+       let isLast = (i === vSlots.length - 1);
+       let isStep = (m % stepMin === 0);
+       if (isFirst || isLast || isStep) {
+           let x = getX(i);
+           if (!isFirst && !isLast && (Math.abs(x - startX) < 35 || Math.abs(x - endX) < 35)) {
+               continue;
+           }
+           ctx.strokeStyle = "#263238";
+           ctx.lineWidth = 1;
+           ctx.beginPath();
+           ctx.moveTo(x, padTop);
+           ctx.lineTo(x, H - padBottom);
+           ctx.stroke();
+           ctx.fillStyle = (isFirst || isLast) ? "#f1c40f" : "#aaa";
+           ctx.fillText(vSlots[i].label, x, H - padBottom + 6);
+       }
+   }
+   // Kümülatif Alan Dolgusu - Pozitif (Yeşil) Bölge
+   ctx.save();
+   ctx.beginPath();
+   ctx.rect(padLeft, padTop, plotW, Math.max(0, zeroY - padTop));
+   ctx.clip();
+   ctx.beginPath();
+   ctx.moveTo(getX(0), zeroY);
+   for (let i = 0; i < vSeries.length; i++) {
+       ctx.lineTo(getX(i), getY(vSeries[i]));
+   }
+   ctx.lineTo(getX(vSeries.length - 1), zeroY);
+   ctx.closePath();
+   ctx.fillStyle = "rgba(0, 230, 118, 0.18)";
+   ctx.fill();
+   ctx.beginPath();
+   for (let i = 0; i < vSeries.length; i++) {
+       if (i === 0) ctx.moveTo(getX(i), getY(vSeries[i]));
+       else ctx.lineTo(getX(i), getY(vSeries[i]));
+   }
+   ctx.strokeStyle = "#00e676";
+   ctx.lineWidth = 2;
+   ctx.stroke();
+   ctx.restore();
+   // Kümülatif Alan Dolgusu - Negatif (Kırmızı) Bölge
+   ctx.save();
+   ctx.beginPath();
+   ctx.rect(padLeft, zeroY, plotW, Math.max(0, (H - padBottom) - zeroY));
+   ctx.clip();
+   ctx.beginPath();
+   ctx.moveTo(getX(0), zeroY);
+   for (let i = 0; i < vSeries.length; i++) {
+       ctx.lineTo(getX(i), getY(vSeries[i]));
+   }
+   ctx.lineTo(getX(vSeries.length - 1), zeroY);
+   ctx.closePath();
+   ctx.fillStyle = "rgba(255, 82, 82, 0.20)";
+   ctx.fill();
+   ctx.beginPath();
+   for (let i = 0; i < vSeries.length; i++) {
+       if (i === 0) ctx.moveTo(getX(i), getY(vSeries[i]));
+       else ctx.lineTo(getX(i), getY(vSeries[i]));
+   }
+   ctx.strokeStyle = "#ff5252";
+   ctx.lineWidth = 2;
+   ctx.stroke();
+   ctx.restore();
+   // Mouse ile Tarama (Zoom Seçim Alanı) Vurgusu
+   if (isDragging && dragStartVisIdx >= 0 && dragCurrVisIdx >= 0) {
+       let x1 = getX(Math.min(dragStartVisIdx, dragCurrVisIdx));
+       let x2 = getX(Math.max(dragStartVisIdx, dragCurrVisIdx));
+       ctx.save();
+       ctx.fillStyle = "rgba(241, 196, 15, 0.22)";
+       ctx.fillRect(x1, padTop, Math.max(2, x2 - x1), H - padTop);
+       ctx.strokeStyle = "#f1c40f";
+       ctx.lineWidth = 1.5;
+       ctx.strokeRect(x1, padTop, Math.max(2, x2 - x1), H - padTop);
+       ctx.restore();
+   }
+   // Hover İşaretçisi
+   if (!isDragging && hoverIdx >= 0 && hoverIdx < vSeries.length) {
+       let hx = getX(hoverIdx);
+       let hy = getY(vSeries[hoverIdx]);
+       let hVal = vSeries[hoverIdx];
+       ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+       ctx.lineWidth = 1;
+       ctx.beginPath();
+       ctx.moveTo(hx, padTop);
+       ctx.lineTo(hx, H - padBottom);
+       ctx.stroke();
+       ctx.fillStyle = hVal >= 0 ? "#00e676" : "#ff5252";
+       ctx.beginPath();
+       ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+       ctx.fill();
+       ctx.strokeStyle = "#fff";
+       ctx.lineWidth = 1.5;
+       ctx.stroke();
+   }
+}
+function resetZoom() {
+   zoomStartMin = null;
+   zoomEndMin = null;
+   applyFilters();
+}
+function setupChartInteractions() {
+   const canvas = document.getElementById("cumulativeChart");
+   const tooltip = document.getElementById("chartTooltip");
+   if (!canvas || !tooltip) return;
+   function getVisIdxFromEvent(e) {
+       const rect = canvas.getBoundingClientRect();
+       const mouseX = e.clientX - rect.left;
+       const padLeft = 75;
+       const padRight = 24;
+       const plotW = rect.width - padLeft - padRight;
+       if (plotW <= 0) return -1;
+       const vis = getVisibleData();
+       const count = vis.slots.length;
+       if (count === 0) return -1;
+       let clampedX = Math.max(padLeft, Math.min(rect.width - padRight, mouseX));
+       let ratio = (clampedX - padLeft) / plotW;
+       let idx = Math.round(ratio * Math.max(1, count - 1));
+       return Math.max(0, Math.min(count - 1, idx));
+   }
+   canvas.addEventListener("mousedown", function(e) {
+       if (e.button !== 0) return;
+       const rect = canvas.getBoundingClientRect();
+       const mouseX = e.clientX - rect.left;
+       if (mouseX < 65 || mouseX > rect.width - 10) return;
+       let idx = getVisIdxFromEvent(e);
+       if (idx === -1) return;
+       isDragging = true;
+       dragStartVisIdx = idx;
+       dragCurrVisIdx = idx;
+       drawCanvasChart(-1);
+   });
+   canvas.addEventListener("mousemove", function(e) {
+       const rect = canvas.getBoundingClientRect();
+       const mouseX = e.clientX - rect.left;
+       const mouseY = e.clientY - rect.top;
+       const padLeft = 75;
+       const padRight = 24;
+       const padBottom = 28;
+       const plotW = rect.width - padLeft - padRight;
+       // Alt saat ekseni üzerindeyken yatay seçim imleci göster
+       if (mouseY >= rect.height - padBottom) {
+           canvas.style.cursor = "ew-resize";
+       } else {
+           canvas.style.cursor = "crosshair";
+       }
+       const vis = getVisibleData();
+       if (vis.slots.length === 0) return;
+       if (isDragging) {
+           dragCurrVisIdx = getVisIdxFromEvent(e);
+           drawCanvasChart(-1);
+           let sIdx = Math.min(dragStartVisIdx, dragCurrVisIdx);
+           let eIdx = Math.max(dragStartVisIdx, dragCurrVisIdx);
+           tooltip.innerHTML = `<div><strong>Seçilen Saat Aralığı:</strong> <span style="color:#f1c40f;">${vis.slots[sIdx].label} - ${vis.slots[eIdx].label}</span></div>`;
+           tooltip.style.display = "block";
+           let leftPos = Math.min(Math.max(padLeft, mouseX + 15), rect.width - tooltip.offsetWidth - 10);
+           tooltip.style.left = leftPos + "px";
+           tooltip.style.top = "20px";
+           return;
+       }
+       if (mouseX < padLeft || mouseX > rect.width - padRight || plotW <= 0) {
+           tooltip.style.display = "none";
+           drawCanvasChart(-1);
+           return;
+       }
+       let idx = getVisIdxFromEvent(e);
+       if (idx === -1) return;
+       drawCanvasChart(idx);
+       const slotLabel = vis.slots[idx].label;
+       const cumVal = vis.series[idx] || 0;
+       const deltaVal = vis.deltas[idx] || 0;
+       const cumColor = cumVal > 0 ? "#00e676" : (cumVal < 0 ? "#ff5252" : "#fff");
+       const deltaColor = deltaVal > 0 ? "#00e676" : (deltaVal < 0 ? "#ff5252" : "#aaa");
+       const deltaPrefix = deltaVal > 0 ? "+" : "";
+       tooltip.innerHTML = `
+<div><strong>Saat:</strong> <span style="color:#f1c40f;">${slotLabel}</span></div>
+<div><strong>Kümülatif Tutar:</strong> <span style="color:${cumColor}; font-weight:bold;">${formatTRMoney(cumVal)}</span></div>
+<div><strong>Dilim Değişimi:</strong> <span style="color:${deltaColor};">${deltaPrefix}${formatTRMoney(deltaVal)}</span></div>
+       `;
+       tooltip.style.display = "block";
+       let leftPos = mouseX + 15;
+       if (leftPos + tooltip.offsetWidth > rect.width - 10) {
+           leftPos = mouseX - tooltip.offsetWidth - 15;
+       }
+       tooltip.style.left = leftPos + "px";
+       tooltip.style.top = "20px";
+   });
+   window.addEventListener("mouseup", function(e) {
+       if (!isDragging) return;
+       isDragging = false;
+       const vis = getVisibleData();
+       let sIdx = Math.min(dragStartVisIdx, dragCurrVisIdx);
+       let eIdx = Math.max(dragStartVisIdx, dragCurrVisIdx);
+       dragStartVisIdx = -1;
+       dragCurrVisIdx = -1;
+       if (vis.slots.length > 0 && eIdx > sIdx) {
+           zoomStartMin = vis.slots[sIdx].min;
+           zoomEndMin = vis.slots[eIdx].min;
+           tooltip.style.display = "none";
+           applyFilters();
+       } else {
+           drawCanvasChart(-1);
+       }
+   });
+   canvas.addEventListener("dblclick", function() {
+       if (zoomStartMin !== null || zoomEndMin !== null) {
+           resetZoom();
+       }
+   });
+   canvas.addEventListener("mouseleave", function() {
+       if (!isDragging) {
+           tooltip.style.display = "none";
+           drawCanvasChart(-1);
+       }
+   });
+   window.addEventListener("resize", function() {
+       drawCanvasChart(-1);
+   });
+}
+function debounceFilter() {
+   clearTimeout(filterTimeout);
+   filterTimeout = setTimeout(applyFilters, 150);
+}
+function clearColumnFilter(idx) {
+   document.getElementById('col-input-' + idx).value = '';
+   let dd = document.getElementById('dd-' + idx);
+   if (dd) dd.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+   applyFilters();
+}
+document.addEventListener("DOMContentLoaded", function() {
+   const tbody = document.getElementById("listeleme-body");
+   if (!tbody) return;
+   const rows = Array.from(tbody.querySelectorAll("tr"));
+   tableRowCache = rows.map(row => {
+       return {
+           el: row,
+           intMin: parseInt(row.dataset.min, 10) || 510,
+           rawAmt: parseFloat(row.dataset.amt) || 0.0,
+           matchesColFilter: true,
+           cellsStr: Array.from(row.cells).map(c => c.innerText.trim().toLowerCase()),
+           cellsRaw: Array.from(row.cells).map(c => c.innerText.trim())
+       };
+   });
+   const dropdowns = document.querySelectorAll('.multi-filter-dropdown');
+   dropdowns.forEach(dd => {
+       let idx = parseInt(dd.getAttribute('data-idx'));
+       let uniqueVals = new Set();
+       tableRowCache.forEach(r => {
+           let text = r.cellsRaw[idx];
+           if (text) uniqueVals.add(text);
+       });
+       let html = '';
+       Array.from(uniqueVals).sort().forEach(val => {
+           html += `<label><input type="checkbox" value="${val}" onchange="applyFilters()"> ${val}</label>`;
+       });
+       dd.innerHTML = html;
+   });
+   setupChartInteractions();
+   applyFilters();
+});
+function applyFilters() {
+   document.querySelectorAll('#listeleme-table thead th').forEach(th => th.classList.remove('active-filter-highlight'));
+   const activeColFilters = [];
+   document.querySelectorAll('.col-filter-input').forEach(input => {
+       let val = input.value.trim().toLowerCase();
+       let idx = parseInt(input.getAttribute('data-idx'));
+       let btn = document.getElementById('clear-btn-' + idx);
+       if (val) {
+           activeColFilters.push({ idx: idx, val: val });
+           if (btn) btn.style.display = 'inline-block';
+           let th = document.getElementById('header-th-' + idx);
+           if (th) th.classList.add('active-filter-highlight');
+       } else {
+           if (btn) btn.style.display = 'none';
+       }
+   });
+   const activeDdFilters = [];
+   document.querySelectorAll('.multi-filter-dropdown').forEach(dd => {
+       let idx = parseInt(dd.getAttribute('data-idx'));
+       const checked = Array.from(dd.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value);
+       if (checked.length > 0) {
+           activeDdFilters.push({ idx: idx, vals: checked });
+           let th = document.getElementById('header-th-' + idx);
+           if (th) th.classList.add('active-filter-highlight');
+           let btn = document.getElementById('clear-btn-' + idx);
+           if (btn) btn.style.display = 'inline-block';
+       }
+   });
+   tableRowCache.forEach(rowData => {
+       let colMatch = true;
+       for (let f of activeColFilters) {
+           if (!colMatch) break;
+           if (!rowData.cellsStr[f.idx].includes(f.val)) colMatch = false;
+       }
+       for (let f of activeDdFilters) {
+           if (!colMatch) break;
+           if (!f.vals.includes(rowData.cellsRaw[f.idx])) colMatch = false;
+       }
+       rowData.matchesColFilter = colMatch;
+       let timeMatch = true;
+       if (zoomStartMin !== null && zoomEndMin !== null) {
+           if (rowData.intMin < zoomStartMin || rowData.intMin > zoomEndMin) {
+               timeMatch = false;
+           }
+       }
+       rowData.el.style.display = (colMatch && timeMatch) ? "" : "none";
+   });
+   updateCumulativeChart();
+}
+function toggleDropdown(id) {
+   document.querySelectorAll('.dropdown-content').forEach(dd => {
+       if (dd.id !== id) dd.style.display = 'none';
+   });
+   const el = document.getElementById(id);
+   el.style.display = (el.style.display === 'block') ? 'none' : 'block';
+}
+window.addEventListener('click', function(e) {
+   if (!e.target.matches('.dropdown-btn') && !e.target.closest('.dropdown-content')) {
+       document.querySelectorAll('.dropdown-content').forEach(dd => dd.style.display = 'none');
+   }
+});
+function getSortableDate(str) {
+   if (!str) return null;
+   let s = str.trim();
+   let m1 = s.match(/^(\d{2})[\/\.\-](\d{2})[\/\.\-](\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+   if (m1) return parseInt(m1[3] + m1[2] + m1[1] + (m1[4] || '00') + (m1[5] || '00') + (m1[6] || '00'), 10);
+   let m2 = s.match(/^(\d{4})[\/\.\-](\d{2})[\/\.\-](\d{2})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+   if (m2) return parseInt(m2[1] + m2[2] + m2[3] + (m2[4] || '00') + (m2[5] || '00') + (m2[6] || '00'), 10);
+   return null;
+}
+let sortDirection = {};
+function sortTable(colIdx) {
+   const tbody = document.getElementById("listeleme-body");
+   if (!tbody || tableRowCache.length === 0) return;
+   const isAsc = sortDirection[colIdx] === 'asc';
+   sortDirection[colIdx] = isAsc ? 'desc' : 'asc';
+   tableRowCache.sort((a, b) => {
+       let valA = a.cellsRaw[colIdx] ? a.cellsRaw[colIdx].trim() : "";
+       let valB = b.cellsRaw[colIdx] ? b.cellsRaw[colIdx].trim() : "";
+       if (!valA && valB) return isAsc ? 1 : -1;
+       if (valA && !valB) return isAsc ? -1 : 1;
+       if (!valA && !valB) return 0;
+       let dateA = getSortableDate(valA);
+       let dateB = getSortableDate(valB);
+       if (dateA !== null && dateB !== null) return isAsc ? (dateA - dateB) : (dateB - dateA);
+       let cleanA = valA.replace(/\./g, '').replace(',', '.');
+       let cleanB = valB.replace(/\./g, '').replace(',', '.');
+       let isNumA = /^[\-\+]?\d+(\.\d+)?$/.test(cleanA);
+       let isNumB = /^[\-\+]?\d+(\.\d+)?$/.test(cleanB);
+       if (isNumA && isNumB) return isAsc ? (parseFloat(cleanA) - parseFloat(cleanB)) : (parseFloat(cleanB) - parseFloat(cleanA));
+       return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
+   });
+   const fragment = document.createDocumentFragment();
+   tableRowCache.forEach(rowData => { fragment.appendChild(rowData.el); });
+   tbody.innerHTML = '';
+   tbody.appendChild(fragment);
+   updateSortArrows(colIdx, sortDirection[colIdx]);
+}
+function updateSortArrows(activeIdx, direction) {
+   document.querySelectorAll('.sort-arrow').forEach(el => el.remove());
+   const sortElements = document.querySelectorAll('#listeleme-table thead .sortable');
+   sortElements.forEach(el => {
+       let onclickStr = el.getAttribute('onclick') || '';
+       if (onclickStr.includes(`sortTable(${activeIdx})`)) {
+           const arrow = document.createElement('span');
+           arrow.className = 'sort-arrow';
+           arrow.style.marginLeft = '4px';
+           arrow.style.color = '#f1c40f';
+           arrow.style.fontSize = '9px';
+           arrow.innerText = direction === 'asc' ? '▲' : '▼';
+           el.appendChild(arrow);
+       }
+   });
+}
+</script>
+{% endblock %}
+<!-- EOF templates/eft_pos.html -->

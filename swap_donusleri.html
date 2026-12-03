@@ -1,0 +1,391 @@
+{% extends "base.html" %}
+{% block title %}Majula - Swap Dönüşleri{% endblock %}
+
+{% block content %}
+<style>
+    /* v15.3 Özel Filtreleme Stilleri */
+    .sd-sidebar {
+        width: 205px !important; /* 135px'in yaklaşık 1.5 katı */
+        overflow-y: hidden !important; /* Tüm sidebar'ın scroll olmasını engelle */
+    }
+
+    #customer-group {
+        display: flex;
+        flex-direction: column;
+        flex: 1; /* Kalan tüm dikey yüksekliği kapla */
+        min-height: 0; /* Flexbox taşmasını engellemek için kritik */
+    }
+
+    #customer-list {
+        flex: 1;
+        overflow-y: auto; /* Scroll sadece bu div içinde çalışsın */
+        min-height: 0;
+        padding-right: 5px; /* Scrollbar için estetik boşluk */
+    }
+
+    .filter-header-row {
+        display: flex; justify-content: space-between; align-items: center;
+        border-bottom: 1px dashed #444; padding-bottom: 4px; margin-bottom: 8px;
+    }
+    .filter-header-row .title {
+        color: #f1c40f; font-weight: bold; font-size: 11px; flex: 1; text-align: center;
+    }
+    .filter-header-row .clear-link {
+        font-size: 9px; color: #aaa; cursor: pointer; text-decoration: underline;
+    }
+    .filter-header-row .clear-link:hover { color: #ff4444; }
+
+    .pair-row {
+        display: flex; justify-content: center; align-items: center;
+        margin-bottom: 5px; font-size: 11px;
+    }
+    .pair-col {
+        width: 35px;
+    }
+    .pair-part {
+        display: inline-block; padding: 2px 4px; border-radius: 2px;
+        color: #ccc; cursor: pointer; transition: background 0.2s, color 0.2s;
+    }
+    .pair-part:hover { color: #fff; }
+    .pair-part.active { background-color: #00b84c; color: #fff; font-weight: bold; }
+    .slash {
+        width: 15px; text-align: center; color: #aaa; font-weight: bold;
+    }
+
+    .cust-row {
+        display: flex; justify-content: space-between; align-items: center;
+        font-size: 10px; margin-bottom: 6px; color: #ccc; cursor: pointer; padding: 0 5px;
+    }
+    .cust-row:hover { color: #fff; }
+    .cust-row input { margin: 0; cursor: pointer; }
+</style>
+
+<div class="sd-container">
+    <div class="sd-sidebar" id="sidebar-filters">
+        <div class="box-title" style="font-size: 11px; margin-bottom: 10px; border-bottom: 1px solid #555;">FİLTRELER</div>
+
+        <div style="text-align: center; margin-bottom: 15px;">
+            <span class="clear-link" onclick="clearAllFilters()" style="font-size: 11px; cursor: pointer; color: #4fc3f7; text-decoration: underline;">Tümünü Temizle</span>
+        </div>
+
+        <div class="sd-filter-group" id="fx-group">
+            <div class="filter-header-row">
+                <span style="width: 30px;"></span> <!-- Spacer -->
+                <span class="title">FX</span>
+                <span class="clear-link" style="width: 30px; text-align: right;" onclick="clearFX()">Temizle</span>
+            </div>
+            <div id="fx-list"></div>
+        </div>
+
+        <div class="sd-filter-group" id="pm-group">
+            <div class="filter-header-row">
+                <span style="width: 30px;"></span> <!-- Spacer -->
+                <span class="title">PM</span>
+                <span class="clear-link" style="width: 30px; text-align: right;" onclick="clearPM()">Temizle</span>
+            </div>
+            <div id="pm-list"></div>
+        </div>
+
+        <div class="sd-filter-group" id="customer-group">
+            <div class="filter-header-row">
+                <span class="title" style="text-align: left;">MÜŞTERİ</span>
+                <div style="display: flex; gap: 8px;">
+                    <span class="clear-link" onclick="selectAllCustomers()" style="color: #00e676;">Tümünü Seç</span>
+                    <span class="clear-link" onclick="clearCustomers()">Temizle</span>
+                </div>
+            </div>
+            <div id="customer-list"></div>
+        </div>
+    </div>
+
+    <div class="sd-main" id="calendar-grid-area">
+    </div>
+</div>
+
+<script>
+   const rawData = {{ raw_data|tojson }};
+   let localHolidayDates = [];
+
+   // Durum Yönetimi (State)
+   let fxPairs = [];
+   let pmPairs = [];
+   let customers = [];
+   let custKey = 'customername';
+
+   let selectedPairs = {}; 
+   let selectedCustomers = new Set();
+
+   document.addEventListener("DOMContentLoaded", function() {
+       fetch('/data/tatil_gunleri.json')
+           .then(res => res.ok ? res.json() : {})
+           .then(data => {
+               if (data && data.columns && data.data) {
+                   const colIdx = data.columns.findIndex(c => c.toUpperCase().includes('TARİH') || c.toUpperCase().includes('TARIH'));
+                   if (colIdx > -1) {
+                       localHolidayDates = data.data.map(row => {
+                           let raw = row[colIdx];
+                           if (raw) {
+                               let datePart = raw.toString().split('T')[0];
+                               let parts = datePart.split('-');
+                               if (parts.length === 3) {
+                                   return `${parts[2].padStart(2,'0')}/${parts[1].padStart(2,'0')}/${parts[0]}`;
+                               }
+                           }
+                           return null;
+                       }).filter(Boolean);
+                   }
+               }
+               initFilters();
+           })
+           .catch(err => {
+               console.log('Tatil verisi yüklenemedi, takvim default modda yüklenecek:', err);
+               initFilters();
+           });
+   });
+
+   function initFilters() {
+       let fxSet = new Set();
+       let pmSet = new Set();
+       let custSet = new Set();
+
+       // Müşteri kolon ismini dinamik bulalım (Örn: MUSTERI, customername vs.)
+       if (rawData.length > 0) {
+           custKey = Object.keys(rawData[0]).find(k => k.toUpperCase().includes('MUSTERI') || k.toUpperCase().includes('MÜŞTERİ') || k.toUpperCase().includes('CUSTOMER')) || 'customername';
+       }
+
+       rawData.forEach(r => {
+           if (r.Type === 'FX' && r.Pair) fxSet.add(r.Pair);
+           if (r.Type === 'PM' && r.Pair) pmSet.add(r.Pair);
+           if (r[custKey]) custSet.add(r[custKey]);
+       });
+
+       fxPairs = Array.from(fxSet).sort();
+       pmPairs = Array.from(pmSet).sort();
+       customers = Array.from(custSet).sort();
+
+       // Varsayılan Ayarlar (PM Çiftlerinin sol tarafı seçili, tüm müşteriler seçili)
+       pmPairs.forEach(pair => {
+           let parts = pair.split('/');
+           if (parts.length > 0) selectedPairs[pair] = parts[0];
+       });
+
+       customers.forEach(c => selectedCustomers.add(c));
+
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function renderFilterUI() {
+       const renderPairRows = (pairs) => {
+           return pairs.map(pair => {
+               let parts = pair.includes('/') ? pair.split('/') : [pair, ''];
+               let left = parts[0];
+               let right = parts[1];
+
+               let activeL = selectedPairs[pair] === left ? 'active' : '';
+               let activeR = selectedPairs[pair] === right ? 'active' : '';
+
+               return `
+               <div class="pair-row">
+                   <div class="pair-col" style="text-align: right;">
+                       <span class="pair-part ${activeL}" onclick="toggleSide('${pair}', '${left}')">${left}</span>
+                   </div>
+                   <div class="slash">/</div>
+                   <div class="pair-col" style="text-align: left;">
+                       <span class="pair-part ${activeR}" onclick="toggleSide('${pair}', '${right}')">${right}</span>
+                   </div>
+               </div>`;
+           }).join('');
+       };
+
+       document.getElementById('fx-list').innerHTML = renderPairRows(fxPairs);
+       document.getElementById('pm-list').innerHTML = renderPairRows(pmPairs);
+
+       document.getElementById('customer-list').innerHTML = customers.map(c => {
+           let checked = selectedCustomers.has(c) ? 'checked' : '';
+           return `
+           <label class="cust-row">
+               <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 5px;" title="${c}">${c}</span>
+               <input type="checkbox" value="${c}" ${checked} onchange="toggleCust('${c}')">
+           </label>`;
+       }).join('');
+   }
+
+   function toggleSide(pair, sideVal) {
+       if (selectedPairs[pair] === sideVal) {
+           delete selectedPairs[pair]; // Zaten seçiliyse kaldır
+       } else {
+           selectedPairs[pair] = sideVal; // Seçili değilse veya diğer bacak seçiliyse, bunu seç
+       }
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function toggleCust(custVal) {
+       if (selectedCustomers.has(custVal)) {
+           selectedCustomers.delete(custVal);
+       } else {
+           selectedCustomers.add(custVal);
+       }
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function selectAllCustomers() {
+       customers.forEach(c => selectedCustomers.add(c));
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function clearFX() {
+       fxPairs.forEach(p => delete selectedPairs[p]);
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function clearPM() {
+       pmPairs.forEach(p => delete selectedPairs[p]);
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function clearCustomers() {
+       selectedCustomers.clear();
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function clearAllFilters() {
+       selectedPairs = {};
+       selectedCustomers.clear();
+       renderFilterUI();
+       renderCalendars();
+   }
+
+   function formatAmt(val) {
+       if (val === 0) return "";
+       let absVal = Math.abs(val);
+       let sign = val < 0 ? "-" : "";
+       if (absVal >= 1000000000) {
+           return sign + (absVal / 1000000000).toLocaleString('tr-TR', {minimumFractionDigits: 1, maximumFractionDigits: 2}) + "B";
+       } else if (absVal >= 1000000) {
+           return sign + (absVal / 1000000).toLocaleString('tr-TR', {minimumFractionDigits: 1, maximumFractionDigits: 2}) + "M";
+       } else if (absVal >= 1000) {
+           return sign + (absVal / 1000).toLocaleString('tr-TR', {minimumFractionDigits: 1, maximumFractionDigits: 2}) + "K";
+       } else {
+           return sign + absVal.toLocaleString('tr-TR', {minimumFractionDigits: 0, maximumFractionDigits: 2});
+       }
+   }
+
+   function getAmountForDate(dateYMD) {
+       let sum = 0;
+       for (let i = 0; i < rawData.length; i++) {
+           let r = rawData[i];
+           if (r.Date !== dateYMD) continue;
+
+           // Müşteri filtresi kontrolü
+           let cVal = r[custKey] || '';
+           if (!selectedCustomers.has(cVal)) continue;
+
+           // Pair ve Seçili Bacak (FEC) Kontrolü
+           let requiredSide = selectedPairs[r.Pair];
+           if (requiredSide && r.FEC === requiredSide) {
+               sum += parseFloat(r.Amount) || 0;
+           }
+       }
+       return sum;
+   }
+
+   function renderCalendars() {
+       const gridArea = document.getElementById('calendar-grid-area');
+       gridArea.innerHTML = '';
+       let baseDate = new Date();
+       let currentYear = baseDate.getFullYear();
+       let currentMonth = baseDate.getMonth();
+       for (let m = 0; m < 6; m++) {
+           let targetMonth = currentMonth + m;
+           let targetYear = currentYear;
+           if (targetMonth > 11) {
+               targetMonth -= 12;
+               targetYear += Math.floor((currentMonth + m) / 12);
+           }
+           gridArea.appendChild(buildMonthCalendar(targetYear, targetMonth));
+       }
+   }
+
+   function buildMonthCalendar(year, month) {
+       const monthNames = ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"];
+       const box = document.createElement('div');
+       box.className = 'sd-cal-box';
+       const header = document.createElement('div');
+       header.className = 'sd-cal-header';
+       header.innerText = `${monthNames[month]} ${year}`;
+       box.appendChild(header);
+       const daysHeader = document.createElement('div');
+       daysHeader.className = 'sd-cal-days-header';
+       ['PZT', 'SAL', 'ÇAR', 'PER', 'CUM', 'CMT', 'PAZ'].forEach(d => {
+           let dDiv = document.createElement('div');
+           dDiv.innerText = d;
+           daysHeader.appendChild(dDiv);
+       });
+       box.appendChild(daysHeader);
+       const grid = document.createElement('div');
+       grid.className = 'sd-cal-grid';
+       const firstDay = new Date(year, month, 1).getDay();
+       const emptyDays = firstDay === 0 ? 6 : firstDay - 1;
+       const daysInMonth = new Date(year, month + 1, 0).getDate();
+       const totalCells = Math.ceil((emptyDays + daysInMonth) / 7) * 7;
+       const totalRows = totalCells / 7;
+       grid.style.gridTemplateRows = `repeat(${totalRows}, 1fr)`;
+       const today = new Date();
+       today.setHours(0,0,0,0);
+       for (let i = 0; i < emptyDays; i++) {
+           let emptyCell = document.createElement('div');
+           emptyCell.className = 'sd-day-cell sd-empty';
+           grid.appendChild(emptyCell);
+       }
+       for (let d = 1; d <= daysInMonth; d++) {
+           let cell = document.createElement('div');
+           cell.className = 'sd-day-cell';
+           let cellDate = new Date(year, month, d);
+           let dateStrYMD = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+           let dateStrTR = `${String(d).padStart(2,'0')}/${String(month+1).padStart(2,'0')}/${year}`;
+           if (cellDate < today) cell.classList.add('sd-faded');
+           if (cellDate.getTime() === today.getTime()) cell.classList.add('sd-today');
+           let dayNum = document.createElement('div');
+           dayNum.className = 'sd-day-num';
+           dayNum.innerText = d;
+           let dayOfWeek = cellDate.getDay();
+           let isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+           let isHoliday = localHolidayDates.includes(dateStrTR);
+           if (isWeekend || isHoliday) dayNum.classList.add('sd-weekend');
+           cell.appendChild(dayNum);
+           let diffTime = cellDate.getTime() - today.getTime();
+           let diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+           let counterDiv = document.createElement('div');
+           counterDiv.className = 'sd-day-counter';
+           if (diffDays > 0) counterDiv.innerText = `+${diffDays} Gün`;
+           else if (diffDays < 0) counterDiv.innerText = `${diffDays} Gün`;
+           else counterDiv.innerText = `Bugün`;
+           cell.appendChild(counterDiv);
+           let amount = getAmountForDate(dateStrYMD);
+           if (amount !== 0) {
+               let amtDiv = document.createElement('div');
+               amtDiv.className = 'sd-day-amount';
+               amtDiv.innerText = formatAmt(amount);
+               if (Math.abs(amount) >= 100000000) amtDiv.classList.add('sd-red-amount');
+               cell.appendChild(amtDiv);
+           }
+           grid.appendChild(cell);
+       }
+       let remaining = totalCells - (emptyDays + daysInMonth);
+       for(let i=0; i<remaining; i++){
+           let emptyCell = document.createElement('div');
+           emptyCell.className = 'sd-day-cell sd-empty';
+           grid.appendChild(emptyCell);
+       }
+       box.appendChild(grid);
+       return box;
+   }
+</script>
+{% endblock %}

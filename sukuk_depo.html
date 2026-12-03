@@ -1,0 +1,350 @@
+<!-- templates/sukuk_depo.html -->
+{% extends "base.html" %} 
+{% block title %}Majula - Sukuk Depo{% endblock %} 
+{% block content %} 
+<!-- SheetJS Kütüphanesi --> 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script> 
+<style> 
+    .export-btn { 
+        background-color: #008744; color: white; border: none; padding: 6px 10px; 
+        width: 100%; font-size: 11px; font-weight: bold; cursor: pointer; 
+        margin-bottom: 5px; border-radius: 4px; text-align: center; 
+    } 
+    .export-btn:hover { background-color: #006c36; } 
+    .pivot-btn-launch { 
+        background-color: #f1c40f; color: #000; border: none; padding: 6px 10px; 
+        width: 100%; font-size: 11px; font-weight: bold; cursor: pointer; 
+        margin-bottom: 15px; border-radius: 4px; text-align: center; 
+    } 
+    .pivot-btn-launch:hover { background-color: #d4ac0d; } 
+</style> 
+<div class="list-layout"> 
+    <div class="filter-sidebar"> 
+        <div class="box-title" style="font-size: 11px; margin-bottom: 15px; border-bottom: 1px solid #555;">FİLTRELER</div> 
+        <button class="export-btn" onclick="exportTableToExcel()">Excel'e Çıktı Ver</button> 
+        <button class="pivot-btn-launch" onclick="PivotWizard.open(window.rawPivotData)">Pivot Sihirbazı</button> 
+
+        <div class="filter-block"> 
+            <div class="filter-label">Referans</div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-ref" placeholder="Birebir Eşleşme..." onkeyup="debounceFilter()"> 
+                <button class="clear-btn" onclick="document.getElementById('filter-ref').value=''; applyFilters();">X</button> 
+            </div> 
+        </div> 
+        <div class="filter-block"> 
+            <div class="filter-label">Başlangıç Tarihi</div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-bas-start" placeholder="Başlangıç" onchange="applyFilters()"> 
+                <button class="date-btn" onclick="openCalendar('filter-bas-start', event)">📅</button> 
+                <button class="clear-btn" onclick="document.getElementById('filter-bas-start').value=''; applyFilters();">X</button> 
+            </div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-bas-end" placeholder="Bitiş" onchange="applyFilters()"> 
+                <button class="date-btn" onclick="openCalendar('filter-bas-end', event)">📅</button> 
+                <button class="clear-btn" onclick="document.getElementById('filter-bas-end').value=''; applyFilters();">X</button> 
+            </div> 
+        </div> 
+        <div class="filter-block"> 
+            <div class="filter-label">Vade Tarihi</div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-vad-start" placeholder="Başlangıç" onchange="applyFilters()"> 
+                <button class="date-btn" onclick="openCalendar('filter-vad-start', event)">📅</button> 
+                <button class="clear-btn" onclick="document.getElementById('filter-vad-start').value=''; applyFilters();">X</button> 
+            </div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-vad-end" placeholder="Bitiş" onchange="applyFilters()"> 
+                <button class="date-btn" onclick="openCalendar('filter-vad-end', event)">📅</button> 
+                <button class="clear-btn" onclick="document.getElementById('filter-vad-end').value=''; applyFilters();">X</button> 
+            </div> 
+        </div> 
+    </div> 
+    <div class="main-table-area"> 
+        <table class="compact-table" id="listeleme-table"> 
+            <thead> 
+                <tr> 
+                    {% for col in generic_cols %} 
+                    <th style="vertical-align: bottom; position: relative;" id="header-th-{{ loop.index0 }}"> 
+                        <span class="sortable" onclick="sortTable({{ loop.index0 }})">{{ col }}</span> 
+                    </th> 
+                    {% endfor %} 
+                </tr> 
+                <tr class="filter-row"> 
+                    {% for i in range(generic_cols|length) %} 
+                    <th style="top: 40px; z-index: 12; padding: 1px;"> 
+                        <div class="col-filter-wrapper"> 
+                            <input type="text" class="col-filter-input" id="col-input-{{ i }}" data-idx="{{ i }}" placeholder="Ara.." onkeyup="debounceFilter()"> 
+                            <button type="button" class="clear-col-btn" id="clear-btn-{{ i }}" style="display:none;" onclick="clearColumnFilter({{ i }})">X</button> 
+                            <div class="dropdown" style="position:relative;"> 
+                                <button type="button" class="dropdown-btn" onclick="toggleDropdown('dd-{{ i }}')">▼</button> 
+                                <div id="dd-{{ i }}" class="dropdown-content multi-filter-dropdown" data-idx="{{ i }}"></div> 
+                            </div> 
+                        </div> 
+                    </th> 
+                    {% endfor %} 
+                </tr> 
+            </thead> 
+            <tbody id="listeleme-body"> 
+                {% for row in data %} 
+                <tr> 
+                    {% for col in generic_cols %} 
+                    <td class="{% if 'tutar' in col|lower or 'oran' in col|lower or 'miktar' in col|lower %}amount-val{% endif %}">{{ row[col] }}</td> 
+                    {% endfor %} 
+                </tr> 
+                {% endfor %} 
+            </tbody> 
+        </table> 
+    </div> 
+</div> 
+
+<div id="calendarModal" style="display: none; position: absolute; background: #2d2d2d; border: 2px solid #f1c40f; padding: 10px; z-index: 2000; width: 230px; box-shadow: 0 0 20px #000; border-radius: 4px;"> 
+    <span id="calCloseBtn" style="position: absolute; top: 4px; right: 12px; color: #fff; font-size: 22px; cursor: pointer; font-weight: bold; line-height: 1;" onclick="document.getElementById('calendarModal').style.display='none'">&times;</span>
+    <div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;"> 
+        <select id="yearSelect" class="year-selector" onchange="changeMonth(0)" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 80%; font-size: 12px;"></select> 
+        <div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;"> 
+            <button type="button" onclick="changeMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button> 
+            <div id="calendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div> 
+            <button type="button" onclick="changeMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button> 
+        </div> 
+    </div> 
+    <div class="calendar-grid" id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div> 
+    <button class="today-bottom-btn" type="button" onclick="setToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button> 
+</div> 
+
+<script> 
+window.rawPivotData = {{ data | tojson | safe }}; 
+const colMap = {}; 
+{% for col in generic_cols %} colMap["{{ col|lower }}"] = {{ loop.index0 }}; {% endfor %} 
+
+let tableRowCache = []; 
+let filterTimeout; 
+
+function exportTableToExcel() { 
+    try {
+        const newTable = document.createElement('table'); 
+        const thead = document.createElement('thead'); 
+        const headerRow = document.createElement('tr'); 
+
+        const headers = [ 
+            {% for col in generic_cols %}"{{ col }}",{% endfor %} 
+        ]; 
+
+        headers.forEach(text => { 
+            const th = document.createElement('th'); 
+            th.innerText = text; 
+            headerRow.appendChild(th); 
+        }); 
+        thead.appendChild(headerRow); 
+        newTable.appendChild(thead); 
+
+        const tbody = document.createElement('tbody'); 
+        tableRowCache.forEach(rowData => { 
+            if (rowData.el.style.display !== 'none') { 
+                const tr = document.createElement('tr'); 
+                Array.from(rowData.el.cells).forEach(cell => { 
+                    const td = document.createElement('td'); 
+                    td.innerText = cell.innerText.trim(); 
+                    tr.appendChild(td); 
+                }); 
+                tbody.appendChild(tr); 
+            } 
+        }); 
+        newTable.appendChild(tbody);
+
+        const ws = XLSX.utils.table_to_sheet(newTable, {raw: true}); 
+
+        for (let key in ws) { 
+            if (key[0] === '!') continue; 
+            let cell = ws[key]; 
+            if (cell.t === 's') { 
+                let textVal = cell.v.trim(); 
+                if (textVal === '-') {
+                    cell.t = 'n';
+                    cell.v = 0;
+                    cell.z = '#,##0.00';
+                } else {
+                    let isDate = /^\d{2}[\/\.\-]\d{2}[\/\.\-]\d{4}$/.test(textVal) || /^\d{4}[\/\.\-]\d{2}[\/\.\-]\d{2}$/.test(textVal);
+                    if (!isDate) {
+                        let cleanNum = textVal.replace(/\./g, '').replace(',', '.'); 
+                        if (cleanNum !== '' && !isNaN(Number(cleanNum))) { 
+                            cell.t = 'n'; 
+                            cell.v = parseFloat(cleanNum); 
+                            cell.z = '#,##0.00'; 
+                        } 
+                    }
+                }
+            } 
+        } 
+
+        const wb = XLSX.utils.book_new(); 
+        XLSX.utils.book_append_sheet(wb, ws, "Sukuk Depo"); 
+        XLSX.writeFile(wb, 'Sukuk_Depo.xlsx'); 
+    } catch (err) {
+        console.error("Excel çıktısı alınırken hata oluştu:", err);
+    }
+} 
+
+function debounceFilter() { clearTimeout(filterTimeout); filterTimeout = setTimeout(applyFilters, 150); } 
+function clearColumnFilter(idx) { 
+    document.getElementById('col-input-' + idx).value = ''; 
+    let dd = document.getElementById('dd-' + idx); 
+    if(dd) dd.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false); 
+    applyFilters(); 
+} 
+function parseCustomDate(str) { 
+    if(!str) return null; let clean = str.trim(); 
+    let p = clean.split('/'); if(p.length === 3) return new Date(p[2], p[1]-1, p[0]); 
+    p = clean.split('-'); if(p.length === 3) return new Date(p[0], p[1]-1, p[2]); 
+    return null; 
+} 
+
+document.addEventListener("DOMContentLoaded", function() { 
+    const tbody = document.getElementById("listeleme-body"); 
+    if(!tbody) return; 
+    const rows = Array.from(tbody.querySelectorAll("tr")); 
+    tableRowCache = rows.map(row => { 
+        return { el: row, cellsStr: Array.from(row.cells).map(c => c.innerText.trim().toLowerCase()), cellsRaw: Array.from(row.cells).map(c => c.innerText.trim()) }; 
+    }); 
+
+    if (typeof onFieldChange === 'function') { 
+        const originalOnFieldChange = onFieldChange; 
+        onFieldChange = function(id) { 
+            originalOnFieldChange(id); 
+            if (id.startsWith('filter-')) applyFilters(); 
+        }; 
+    } 
+
+    document.querySelectorAll('.date-btn').forEach(btn => { 
+        btn.addEventListener('click', function() { 
+            const yearSelect = document.getElementById('yearSelect'); 
+            if (yearSelect) { 
+                const currentYear = new Date().getFullYear(); 
+                if (yearSelect.options.length === 0 || parseInt(yearSelect.options[0].value) > currentYear - 2) { 
+                    let selectedVal = yearSelect.value; 
+                    yearSelect.innerHTML = ''; 
+                    for (let i = currentYear - 2; i <= currentYear + 10; i++) { 
+                        let opt = document.createElement('option'); opt.value = i; opt.innerText = i; 
+                        if (i == selectedVal) opt.selected = true; 
+                        yearSelect.appendChild(opt); 
+                    } 
+                    if(!selectedVal) yearSelect.value = currentYear; 
+                } 
+            } 
+        }); 
+    }); 
+
+    const dropdowns = document.querySelectorAll('.multi-filter-dropdown'); 
+    dropdowns.forEach(dd => { 
+        let idx = parseInt(dd.getAttribute('data-idx')); 
+        let uniqueVals = new Set(); 
+        tableRowCache.forEach(r => { let text = r.cellsRaw[idx]; if(text) uniqueVals.add(text); }); 
+        let html = ''; 
+        Array.from(uniqueVals).sort().forEach(val => { html += `<label><input type="checkbox" value="${val}" onchange="applyFilters()"> ${val}</label>`; }); 
+        dd.innerHTML = html; 
+    }); 
+    applyFilters(); 
+}); 
+
+function applyFilters() { 
+    const refVal = document.getElementById('filter-ref').value.trim().toLowerCase(); 
+    const basStart = parseCustomDate(document.getElementById('filter-bas-start').value); 
+    const basEnd = parseCustomDate(document.getElementById('filter-bas-end').value); 
+    const vadStart = parseCustomDate(document.getElementById('filter-vad-start').value); 
+    const vadEnd = parseCustomDate(document.getElementById('filter-vad-end').value); 
+    document.querySelectorAll('#listeleme-table thead th').forEach(th => th.classList.remove('active-filter-highlight')); 
+
+    const activeColFilters = []; 
+    document.querySelectorAll('.col-filter-input').forEach(input => { 
+        let val = input.value.trim().toLowerCase(); let idx = parseInt(input.getAttribute('data-idx')); 
+        let btn = document.getElementById('clear-btn-' + idx); 
+        if (val) { 
+            activeColFilters.push({ idx: idx, val: val }); 
+            if(btn) btn.style.display = 'inline-block'; 
+            let th = document.getElementById('header-th-' + idx); if(th) th.classList.add('active-filter-highlight'); 
+        } else { if(btn) btn.style.display = 'none'; } 
+    }); 
+
+    const activeDdFilters = []; 
+    document.querySelectorAll('.multi-filter-dropdown').forEach(dd => { 
+        let idx = parseInt(dd.getAttribute('data-idx')); 
+        const checked = Array.from(dd.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value); 
+        if (checked.length > 0) { 
+            activeDdFilters.push({ idx: idx, vals: checked }); 
+            let th = document.getElementById('header-th-' + idx); if(th) th.classList.add('active-filter-highlight'); 
+            let btn = document.getElementById('clear-btn-' + idx); if(btn) btn.style.display = 'inline-block'; 
+        } 
+    }); 
+
+    tableRowCache.forEach(rowData => { 
+        let show = true; 
+        if (refVal) { let idx = colMap["referans"]; if (idx !== undefined && !rowData.cellsStr[idx].includes(refVal)) show = false; } 
+        if (show && (basStart || basEnd)) { 
+            let idx = colMap["başlangıç"] || colMap["baslangic"]; 
+            if (idx !== undefined) { 
+                let d = parseCustomDate(rowData.cellsRaw[idx]); 
+                if (d) { if (basStart && d < basStart) show = false; if (basEnd && d > basEnd) show = false; } else show = false; 
+            } 
+        } 
+        if (show && (vadStart || vadEnd)) { 
+            let idx = colMap["vade"]; 
+            if (idx !== undefined) { 
+                let d = parseCustomDate(rowData.cellsRaw[idx]); 
+                if (d) { if (vadStart && d < vadStart) show = false; if (vadEnd && d > vadEnd) show = false; } else show = false; 
+            } 
+        } 
+        for (let f of activeColFilters) { if (!show) break; if (!rowData.cellsStr[f.idx].includes(f.val)) show = false; } 
+        for (let f of activeDdFilters) { if (!show) break; if (!f.vals.includes(rowData.cellsRaw[f.idx])) show = false; } 
+        rowData.el.style.display = show ? "" : "none"; 
+    }); 
+} 
+
+function toggleDropdown(id) { 
+    document.querySelectorAll('.dropdown-content').forEach(dd => { if(dd.id !== id) dd.style.display = 'none'; }); 
+    const el = document.getElementById(id); el.style.display = (el.style.display === 'block') ? 'none' : 'block'; 
+} 
+
+window.addEventListener('click', function(e) { 
+    if(!e.target.matches('.dropdown-btn') && !e.target.closest('.dropdown-content')) { 
+        document.querySelectorAll('.dropdown-content').forEach(dd => dd.style.display = 'none'); 
+    } 
+}); 
+
+function getSortableDate(str) { 
+    if (!str) return null; let s = str.trim(); 
+    let m1 = s.match(/^(\d{2})[\/\.\-](\d{2})[\/\.\-](\d{4})/); if (m1) return parseInt(m1[3] + m1[2] + m1[1], 10); 
+    let m2 = s.match(/^(\d{4})[\/\.\-](\d{2})[\/\.\-](\d{2})/); if (m2) return parseInt(m2[1] + m2[2] + m2[3], 10); 
+    return null; 
+} 
+
+let sortDirection = {}; 
+function sortTable(colIdx) { 
+    const tbody = document.getElementById("listeleme-body"); 
+    if (!tbody || tableRowCache.length === 0) return; 
+    const isAsc = sortDirection[colIdx] === 'asc'; sortDirection[colIdx] = isAsc ? 'desc' : 'asc'; 
+    tableRowCache.sort((a, b) => { 
+        let valA = a.cellsRaw[colIdx] ? a.cellsRaw[colIdx].trim() : ""; let valB = b.cellsRaw[colIdx] ? b.cellsRaw[colIdx].trim() : ""; 
+        if (!valA && valB) return isAsc ? 1 : -1; if (valA && !valB) return isAsc ? -1 : 1; if (!valA && !valB) return 0; 
+        let dateA = getSortableDate(valA); let dateB = getSortableDate(valB); 
+        if (dateA !== null && dateB !== null) return isAsc ? (dateB - dateA) : (dateA - dateB); 
+        let cleanA = valA.replace(/\./g, '').replace(',', '.'); let cleanB = valB.replace(/\./g, '').replace(',', '.'); 
+        let isNumA = /^[\-\+]?\d+(\.\d+)?$/.test(cleanA); let isNumB = /^[\-\+]?\d+(\.\d+)?$/.test(cleanB); 
+        if (isNumA && isNumB) return isAsc ? (parseFloat(cleanB) - parseFloat(cleanA)) : (parseFloat(cleanA) - parseFloat(cleanB)); 
+        return isAsc ? valB.localeCompare(valA) : valA.localeCompare(valB); 
+    }); 
+    const fragment = document.createDocumentFragment(); 
+    tableRowCache.forEach(rowData => { fragment.appendChild(rowData.el); }); 
+    tbody.innerHTML = ''; tbody.appendChild(fragment); 
+    updateSortArrows(colIdx, sortDirection[colIdx]); 
+} 
+
+function updateSortArrows(activeIdx, direction) { 
+    document.querySelectorAll('.sort-arrow').forEach(el => el.remove()); 
+    const sortElements = document.querySelectorAll('#listeleme-table thead .sortable'); 
+    sortElements.forEach(el => { 
+        let onclickStr = el.getAttribute('onclick') || ''; 
+        if (onclickStr.includes(`sortTable(${activeIdx})`)) { 
+            const arrow = document.createElement('span'); arrow.className = 'sort-arrow'; arrow.style.marginLeft = '4px'; arrow.style.color = '#f1c40f'; arrow.style.fontSize = '9px'; arrow.innerText = direction === 'asc' ? '▲' : '▼'; el.appendChild(arrow); 
+        } 
+    }); 
+} 
+</script> 
+{% endblock %}

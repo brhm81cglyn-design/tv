@@ -1,0 +1,837 @@
+<!-- templates/turev_sihirbazi.html -->
+{% extends "base.html" %}
+{% block title %}Türev Sihirbazı{% endblock %}
+{% block content %}
+<style>
+   .ts-trade-item {
+       display: flex;
+       align-items: center;
+       justify-content: space-between;
+       gap: 6px;
+       background: #263238;
+       border: 1px solid #455a64;
+       border-radius: 4px;
+       padding: 4px 6px;
+       font-size: 11px;
+       color: #eee;
+       cursor: grab;
+       user-select: none;
+       transition: opacity 0.15s, border-color 0.15s;
+   }
+   .ts-trade-item:hover {
+       border-color: #f1c40f;
+       background: #2f3e46;
+   }
+   .ts-trade-item.editing {
+       border-color: #2980b9;
+       box-shadow: 0 0 0 1px #2980b9;
+   }
+   .ts-trade-item.inactive {
+       color: #777;
+       background: #20262a;
+       border-color: #374046;
+       opacity: 0.65;
+   }
+   .ts-trade-item.inactive .ts-trade-label {
+       color: #777;
+       font-style: italic;
+   }
+   .ts-trade-item.dragging {
+       opacity: 0.4;
+   }
+   .ts-trade-item.drag-over {
+       border-top: 2px solid #f1c40f;
+   }
+   .ts-trade-left {
+       display: flex;
+       align-items: center;
+       gap: 5px;
+       flex: 1;
+       min-width: 0;
+   }
+   .ts-drag-handle {
+       color: #888;
+       font-size: 11px;
+       cursor: grab;
+       flex-shrink: 0;
+   }
+   .ts-trade-label {
+       font-weight: bold;
+       color: #f1c40f;
+       white-space: nowrap;
+       overflow: hidden;
+       text-overflow: ellipsis;
+   }
+   .ts-trade-actions {
+       display: flex;
+       align-items: center;
+       gap: 4px;
+       flex-shrink: 0;
+   }
+   .ts-edit-btn {
+       background: transparent;
+       border: 1px solid #546e7a;
+       color: #f1c40f;
+       border-radius: 3px;
+       cursor: pointer;
+       padding: 1px 4px;
+       display: inline-flex;
+       align-items: center;
+       justify-content: center;
+       line-height: 1;
+   }
+   .ts-edit-btn:hover {
+       background: #37474f;
+   }
+   .ts-eye-btn {
+       background: transparent;
+       border: 1px solid #546e7a;
+       color: #00e676;
+       border-radius: 3px;
+       cursor: pointer;
+       padding: 1px 4px;
+       display: inline-flex;
+       align-items: center;
+       justify-content: center;
+       line-height: 1;
+   }
+   .ts-eye-btn:hover {
+       background: #37474f;
+   }
+   .ts-eye-btn.off {
+       color: #888;
+       border-color: #444;
+   }
+   .ts-del-btn {
+       background: #c0392b;
+       color: #fff;
+       border: none;
+       border-radius: 3px;
+       cursor: pointer;
+       padding: 2px 6px;
+       font-size: 10px;
+       font-weight: bold;
+       line-height: 1.1;
+   }
+   .ts-del-btn:hover {
+       background: #e74c3c;
+   }
+   .ts-trade-tooltip {
+       display: none;
+       position: fixed;
+       background: #1b2226;
+       border: 1px solid #f1c40f;
+       color: #eee;
+       padding: 8px 10px;
+       font-size: 11px;
+       border-radius: 5px;
+       z-index: 9999;
+       min-width: 230px;
+       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
+       pointer-events: none;
+   }
+   .ts-trade-tooltip-title {
+       color: #f1c40f;
+       font-weight: bold;
+       border-bottom: 1px solid #444;
+       padding-bottom: 3px;
+       margin-bottom: 5px;
+       font-size: 11px;
+   }
+   .ts-trade-tooltip-row {
+       display: flex;
+       justify-content: space-between;
+       gap: 12px;
+       padding: 1px 0;
+   }
+   .ts-trade-tooltip-row span:first-child {
+       color: #aaa;
+   }
+   .ts-trade-tooltip-row span:last-child {
+       color: #fff;
+       font-weight: bold;
+   }
+</style>
+<div style="display: flex; height: calc(100vh - 60px); width: 100%;">
+<!-- Sidebar -->
+<div style="width: 320px; background: #1e1e1e; padding: 12px 15px; overflow-y: auto; border-right: 1px solid #333; flex-shrink: 0;">
+<h5 style="color: #f1c40f; text-align: center; margin-bottom: 12px;">HESAP MAKİNESİ</h5>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">SPOT TARİHİ</label>
+<div style="display: flex; gap: 2px; flex: 1;">
+<input type="text" id="SPOT_DATE" class="ts-calc-input color-rule-input" placeholder="gg/aa/yyyy" style="width: 100%; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)">
+<button class="ts-date-btn" type="button" onclick="openTsCalendar('SPOT_DATE', event)" style="background: #263238; border: 1px solid #455a64; color: #fff; cursor: pointer; border-radius: 4px; padding: 0 5px; font-size: 10px; flex-shrink: 0;">📅</button>
+</div>
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">VADE TARİHİ</label>
+<div style="display: flex; gap: 2px; flex: 1;">
+<input type="text" id="VALUE_DATE" class="ts-calc-input color-rule-input" placeholder="gg/aa/yyyy" style="width: 100%; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)">
+<button class="ts-date-btn" type="button" onclick="openTsCalendar('VALUE_DATE', event)" style="background: #263238; border: 1px solid #455a64; color: #fff; cursor: pointer; border-radius: 4px; padding: 0 5px; font-size: 10px; flex-shrink: 0;">📅</button>
+</div>
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">GÜN</label>
+<input type="text" id="DAYS" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">SPOT KUR</label>
+<input type="text" id="SPOT_RATE" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">SWAP POINT</label>
+<input type="text" id="SWAP_POINT" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">FORWARD KUR</label>
+<input type="text" id="FORWARD_RATE" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">SOFR</label>
+<input type="text" id="BASE_RATE" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">PROFIT RATE</label>
+<input type="text" id="PROFIT_RATE" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="onFieldChange(this.id)" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">USD TUTAR</label>
+<input type="text" id="ts_usd" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" onblur="formatFieldBlur(this); calcTLFromFwd()" onkeydown="handleMKB(event)">
+</div>
+<div style="margin-bottom: 6px; display: flex; align-items: center;">
+<label style="font-size: 10px; color: #aaa; flex: 0 0 100px; margin: 0;">TL TUTAR</label>
+<input type="text" id="ts_tl" class="ts-calc-input color-rule-input" style="flex: 1; background: #263238; color: #fff; border: 1px solid #455a64; border-radius: 4px; padding: 3px; text-align: center; font-size: 11px; outline: none;" oninput="document.getElementById('ts_usd').value='';" onblur="formatFieldBlur(this)" onkeydown="handleMKB(event)">
+</div>
+<div style="display: flex; gap: 10px; margin-top: 12px;">
+<button class="nav-btn" style="flex: 1; padding: 6px; font-size: 11px;" onclick="clearTurevCalc()">TEMİZLE</button>
+<button class="nav-btn" style="flex: 1; background: #2e7d32; padding: 6px; font-size: 11px;" onclick="applyTurevHesapla()">HESAPLA</button>
+</div>
+<!-- Örnek İşlemler Listesi -->
+<div id="turev-trades-list" style="display: flex; flex-direction: column; gap: 5px; margin-top: 10px;"></div>
+<hr style="border-color: #444; margin: 15px 0;">
+<h5 style="color: #f1c40f; text-align: center; margin-bottom: 12px;">HÜCRELERİ RENKLENDİR</h5>
+<button class="nav-btn" style="padding: 4px 10px; margin-bottom: 10px; font-size: 11px; width: 100%;" onclick="addTurevColorRule()">+ KOŞUL EKLE</button>
+<div style="display: flex; gap: 5px; margin-bottom: 5px; font-size: 10px; color: #888;">
+<div style="width: 35%;">MİNİMUM</div>
+<div style="width: 35%;">MAKSİMUM</div>
+<div style="width: 20%;">RENK</div>
+<div style="width: 10%;"></div>
+</div>
+<div id="turev-color-rules" style="display: flex; flex-direction: column; gap: 6px;"></div>
+</div>
+<!-- Matrix Area -->
+<div style="flex: 1; overflow: auto; padding: 15px;">
+<table class="pivot-table" style="width: max-content; min-width: 100%;">
+<thead>
+<tr>
+<th style="position: sticky; left: 0; z-index: 2; background: #1a5276; min-width: 120px;">TARİH</th>
+                   {% for kt in kontrol_tarihleri %}
+<th style="text-align: right; {% if loop.index == 1 %}background: #d35400;{% else %}background: #1a5276;{% endif %}">{{ kt }}</th>
+                   {% endfor %}
+</tr>
+</thead>
+<tbody id="turev-matrix-body">
+               {% for lt in limit_tarihleri %}
+<tr>
+<td style="position: sticky; left: 0; background: #1e1e1e; font-weight: bold; z-index: 1;">{{ lt }}</td>
+                   {% for kt in kontrol_tarihleri %}
+                   {% set val = data_matrix[lt].get(kt, {'R7':0, 'T7':0, 'L7':0, 'R30':0, 'T30':0, 'L30':0, 'R365':0, 'T365':0, 'L365':0}) %}
+                   {% set default_limit = [val.L7, val.L30, val.L365] | min %}
+<td class="turev-cell" style="text-align: right; {% if loop.index == 1 %}background: rgba(211, 84, 0, 0.25); font-weight: bold;{% endif %}"
+                       data-limit-date="{{ lt }}"
+                       data-kt="{{ kt }}"
+                       data-r7="{{ val.R7 }}" data-t7="{{ val.T7 }}" data-l7="{{ val.L7 }}"
+                       data-r30="{{ val.R30 }}" data-t30="{{ val.T30 }}" data-l30="{{ val.L30 }}"
+                       data-r365="{{ val.R365 }}" data-t365="{{ val.T365 }}" data-l365="{{ val.L365 }}"
+                       data-val="{{ default_limit }}"
+                       data-initial="{{ default_limit }}">
+                       {% if default_limit != 0 %}{{ default_limit }}{% endif %}
+</td>
+                   {% endfor %}
+</tr>
+               {% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+<!-- İşlem Detay Hover Tooltip -->
+<div id="tsTradeTooltip" class="ts-trade-tooltip"></div>
+<!-- Türev Sihirbazı Özel İzole Takvimi -->
+<div id="tsCalendarModal" style="display: none; background: #2d2d2d; border: 1px solid #444; padding: 15px; width: 280px; box-shadow: 0 0 20px rgba(0,0,0,0.8); border-radius: 8px; position: absolute; z-index: 2500;">
+<div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;">
+<select id="tsYearSelect" class="year-selector" onchange="updateTsCalendarView()" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 100%; font-size: 12px;"></select>
+<div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
+<button type="button" onclick="changeTsMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button>
+<div id="tsCalendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div>
+<button type="button" onclick="changeTsMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button>
+</div>
+</div>
+<div class="calendar-grid" id="tsCalendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div>
+<button type="button" onclick="setTsToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button>
+</div>
+<script>
+   let turevTrades = [];
+   let turevTradeSeq = 0;
+   let draggedTradeIdx = null;
+   let editingTradeSeq = null;
+   document.addEventListener("DOMContentLoaded", function() {
+       if (typeof window.onFieldChange === "function") {
+           const originalOnFieldChange = window.onFieldChange;
+           window.onFieldChange = function(id) {
+               originalOnFieldChange(id);
+               calcTLFromFwd();
+           };
+       }
+       initTurevRules();
+       applyTurevColorRules();
+       document.addEventListener('keydown', function(e) {
+           if(e.key === "ArrowDown" || e.key === "ArrowUp") {
+               const inputs = Array.from(document.querySelectorAll('.ts-calc-input, .color-rule-input'));
+               const currentIndex = inputs.indexOf(document.activeElement);
+               if(currentIndex > -1) {
+                   e.preventDefault();
+                   if(e.key === "ArrowDown" && inputs[currentIndex + 1]) inputs[currentIndex + 1].focus();
+                   else if(e.key === "ArrowUp" && inputs[currentIndex - 1]) inputs[currentIndex - 1].focus();
+               }
+           }
+       });
+   });
+   function handleMKB(e) {
+       if(['m','k','b'].includes(e.key.toLowerCase())) {
+           let val = parseTurkishFloat(e.target.value);
+           if (e.key.toLowerCase() === 'm') val *= 1000000;
+           else if (e.key.toLowerCase() === 'k') val *= 1000;
+           else if (e.key.toLowerCase() === 'b') val *= 1000000000;
+           if (["SPOT_RATE", "SWAP_POINT", "FORWARD_RATE", "BASE_RATE", "PROFIT_RATE"].includes(e.target.id)) {
+               e.target.value = val.toLocaleString('tr-TR', { minimumFractionDigits: 5, maximumFractionDigits: 5 });
+           } else {
+               e.target.value = formatDotComma(val);
+           }
+           e.preventDefault();
+           if (e.target.id === 'ts_usd') {
+               calcTLFromFwd();
+           } else if (typeof onFieldChange === 'function' && e.target.id !== 'ts_tl') {
+               onFieldChange(e.target.id);
+           }
+       }
+   }
+   let tsActiveDateField = '';
+   let tsViewDate = new Date();
+   function openTsCalendar(id, event) {
+       tsActiveDateField = id;
+       tsViewDate = new Date();
+       initTsYearSelect();
+       updateTsCalendarView();
+       let modal = document.getElementById('tsCalendarModal');
+       if(!document.getElementById('tsCalCloseBtn')) {
+           let closeBtn = document.createElement('span');
+closeBtn.id = 'tsCalCloseBtn';
+           closeBtn.innerHTML = '&times;';
+           closeBtn.style.position = 'absolute';
+           closeBtn.style.top = '4px';
+           closeBtn.style.right = '12px';
+           closeBtn.style.color = '#fff';
+           closeBtn.style.fontSize = '22px';
+           closeBtn.style.cursor = 'pointer';
+           closeBtn.style.fontWeight = 'bold';
+           closeBtn.style.lineHeight = '1';
+           closeBtn.onclick = () => modal.style.display = 'none';
+           modal.appendChild(closeBtn);
+       }
+       modal.style.display = 'block';
+       if (event && event.target) {
+           const rect = event.target.getBoundingClientRect();
+           let topPos = rect.bottom + 5;
+           if (topPos + 320 > window.innerHeight) topPos = rect.top - 325;
+           modal.style.top = topPos + 'px';
+           let leftPos = rect.left;
+           if (leftPos + 280 > window.innerWidth) leftPos = window.innerWidth - 290;
+           modal.style.left = leftPos + 'px';
+           modal.style.transform = 'none';
+       }
+   }
+   function initTsYearSelect() {
+       const select = document.getElementById('tsYearSelect');
+       if (!select) return;
+       select.innerHTML = '';
+       const currentYear = new Date().getFullYear();
+       for (let i = currentYear - 1; i <= currentYear + 5; i++) {
+           const opt = document.createElement('option');
+           opt.value = i; opt.innerText = i;
+           select.appendChild(opt);
+       }
+       select.value = tsViewDate.getFullYear();
+   }
+   function changeTsMonth(step) {
+       tsViewDate.setMonth(tsViewDate.getMonth() + step);
+       const select = document.getElementById('tsYearSelect');
+       if (select) select.value = tsViewDate.getFullYear();
+       updateTsCalendarView();
+   }
+   function updateTsCalendarView() {
+       const select = document.getElementById('tsYearSelect');
+       if (select) tsViewDate.setFullYear(parseInt(select.value));
+       const grid = document.getElementById('tsCalendarGrid');
+       if (!grid) return;
+       grid.innerHTML = '';
+       const monthNames = ["OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK"];
+       document.getElementById('tsCalendarTitle').innerText = monthNames[tsViewDate.getMonth()];
+       const dayNames = ['PZT', 'S', 'Ç', 'P', 'C', 'CT', 'PZ'];
+       dayNames.forEach((d, idx) => {
+           let dayDiv = document.createElement('div');
+           dayDiv.innerText = d;
+           dayDiv.style.textAlign = 'center';
+           dayDiv.style.fontSize = '9px';
+           dayDiv.style.fontWeight = 'bold';
+           dayDiv.style.color = (idx === 5 || idx === 6) ? '#ff4444' : '#aaa';
+           dayDiv.style.marginBottom = '2px';
+           grid.appendChild(dayDiv);
+       });
+       const firstDay = new Date(tsViewDate.getFullYear(), tsViewDate.getMonth(), 1).getDay();
+       const daysInMonth = new Date(tsViewDate.getFullYear(), tsViewDate.getMonth() + 1, 0).getDate();
+       const today = new Date();
+       for (let i = 0; i < (firstDay === 0 ? 6 : firstDay - 1); i++) grid.appendChild(document.createElement('div'));
+       for (let i = 1; i <= daysInMonth; i++) {
+           const btn = document.createElement('button');
+           btn.innerText = i;
+           btn.type = "button";
+           btn.style.background = 'transparent';
+           btn.style.border = '1px solid #444';
+           btn.style.borderRadius = '3px';
+           btn.style.padding = '4px 0';
+           btn.style.cursor = 'pointer';
+           let currentDayObj = new Date(tsViewDate.getFullYear(), tsViewDate.getMonth(), i);
+           let dStr = formatTurkishDate(currentDayObj);
+           if (typeof holidayDates !== 'undefined' && holidayDates.includes(dStr)) {
+               btn.style.color = '#ff4444';
+               btn.style.fontWeight = 'bold';
+           } else {
+               btn.style.color = '#fff';
+           }
+           if (i === today.getDate() && tsViewDate.getMonth() === today.getMonth() && tsViewDate.getFullYear() === today.getFullYear()) {
+               btn.style.background = '#004d40';
+               btn.style.borderColor = '#00bfa5';
+           }
+           btn.onmouseover = () => btn.style.background = '#444';
+           btn.onmouseout = () => {
+               if (i === today.getDate() && tsViewDate.getMonth() === today.getMonth() && tsViewDate.getFullYear() === today.getFullYear()) {
+                   btn.style.background = '#004d40';
+               } else {
+                   btn.style.background = 'transparent';
+               }
+           };
+           btn.onclick = () => {
+               document.getElementById(tsActiveDateField).value = formatTurkishDate(currentDayObj);
+               document.getElementById('tsCalendarModal').style.display = 'none';
+               if(typeof onFieldChange === 'function') onFieldChange(tsActiveDateField);
+           };
+           grid.appendChild(btn);
+       }
+   }
+   function setTsToday() {
+       const d = new Date();
+       document.getElementById(tsActiveDateField).value = formatTurkishDate(d);
+       document.getElementById('tsCalendarModal').style.display = 'none';
+       if(typeof onFieldChange === 'function') onFieldChange(tsActiveDateField);
+   }
+   document.addEventListener('click', function(e) {
+       const modal = document.getElementById('tsCalendarModal');
+       if (modal && modal.style.display === 'block') {
+           if (!modal.contains(e.target) && !e.target.classList.contains('ts-date-btn')) {
+               modal.style.display = 'none';
+           }
+       }
+   });
+   function calcTLFromFwd() {
+       const usdStr = document.getElementById('ts_usd').value;
+       const fwdStr = document.getElementById('FORWARD_RATE').value;
+       if(!usdStr || !fwdStr) return;
+       if (typeof parseTurkishFloat !== "function") return;
+       const usd = parseTurkishFloat(usdStr);
+       const fwd = parseTurkishFloat(fwdStr);
+       const tl = usd * fwd;
+       document.getElementById('ts_tl').value = formatDotComma(tl);
+   }
+   function formatDotComma(val) {
+       if(val === null || val === undefined || isNaN(val)) return '';
+       return parseFloat(val).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+   }
+   function formatFieldBlur(el) {
+       if (typeof parseTurkishFloat !== "function") return;
+       let val = parseTurkishFloat(el.value);
+       if(val || val === 0) el.value = formatDotComma(val);
+   }
+   function clearCalcInputsOnly() {
+       const ids = ['SPOT_DATE', 'VALUE_DATE', 'DAYS', 'SPOT_RATE', 'SWAP_POINT', 'FORWARD_RATE', 'BASE_RATE', 'PROFIT_RATE', 'ts_usd', 'ts_tl'];
+       ids.forEach(id => {
+           const el = document.getElementById(id);
+           if(el) el.value = '';
+       });
+   }
+   function clearTurevCalc() {
+       clearCalcInputsOnly();
+       turevTrades = [];
+       turevTradeSeq = 0;
+       editingTradeSeq = null;
+       hideTradeTooltip();
+       renderTurevTradesList();
+       recalculateTurevMatrix();
+   }
+   function formatBMK(val) {
+       if(val === null || val === undefined || isNaN(val) || val === 0) return "";
+       let absVal = Math.abs(val);
+       let sign = val < 0 ? "-" : "";
+       if (absVal >= 1000000000) return sign + (absVal / 1000000000).toLocaleString('tr-TR', {minimumFractionDigits:3, maximumFractionDigits:3}) + "B";
+       else if (absVal >= 1000000) return sign + (absVal / 1000000).toLocaleString('tr-TR', {minimumFractionDigits:3, maximumFractionDigits:3}) + "M";
+       else if (absVal >= 1000) return sign + (absVal / 1000).toLocaleString('tr-TR', {minimumFractionDigits:3, maximumFractionDigits:3}) + "K";
+       else return sign + absVal.toLocaleString('tr-TR', {minimumFractionDigits:3, maximumFractionDigits:3});
+   }
+   function applyTurevHesapla() {
+       if (!document.getElementById('ts_tl').value) {
+           calcTLFromFwd();
+       }
+       const startStr = document.getElementById('SPOT_DATE').value.trim();
+       const endStr = document.getElementById('VALUE_DATE').value.trim();
+       const tlStr = document.getElementById('ts_tl').value.trim();
+       if(!startStr || !endStr || !tlStr) {
+           alert("SPOT TARİHİ, VADE TARİHİ ve TL TUTAR verilerinin eklenmesi gerekli");
+           return;
+       }
+       if (typeof parseTurkishDate !== "function") return;
+       const startDt = parseTurkishDate(startStr);
+       const endDt = parseTurkishDate(endStr);
+       const tlVal = parseTurkishFloat(tlStr);
+       if (!startDt || !endDt || isNaN(startDt.getTime()) || isNaN(endDt.getTime())) {
+           alert("Geçerli bir SPOT TARİHİ ve VADE TARİHİ giriniz.");
+           return;
+       }
+       startDt.setHours(0,0,0,0);
+       endDt.setHours(0,0,0,0);
+       const rawDays = document.getElementById('DAYS').value.trim();
+       let calcDays = Math.round((endDt.getTime() - startDt.getTime()) / (1000 * 3600 * 24));
+       let displayDays = rawDays ? rawDays : String(calcDays);
+       const newInputs = {
+           spotDate: startStr,
+           valueDate: endStr,
+           days: displayDays,
+           spotRate: document.getElementById('SPOT_RATE').value.trim() || '-',
+           swapPoint: document.getElementById('SWAP_POINT').value.trim() || '-',
+           forwardRate: document.getElementById('FORWARD_RATE').value.trim() || '-',
+           baseRate: document.getElementById('BASE_RATE').value.trim() || '-',
+           profitRate: document.getElementById('PROFIT_RATE').value.trim() || '-',
+           usdAmount: document.getElementById('ts_usd').value.trim() || '-',
+           tlAmount: tlStr
+       };
+       if (editingTradeSeq !== null) {
+           const targetTrade = turevTrades.find(t => t.seq === editingTradeSeq);
+           if (targetTrade) {
+               targetTrade.startDt = startDt;
+               targetTrade.endDt = endDt;
+               targetTrade.tlVal = tlVal;
+               targetTrade.days = displayDays;
+               targetTrade.inputs = newInputs;
+           }
+           editingTradeSeq = null;
+       } else {
+           turevTradeSeq++;
+           turevTrades.push({
+               seq: turevTradeSeq,
+               active: true,
+               startDt: startDt,
+               endDt: endDt,
+               tlVal: tlVal,
+               days: displayDays,
+               inputs: newInputs
+           });
+       }
+       clearCalcInputsOnly();
+       renderTurevTradesList();
+       recalculateTurevMatrix();
+   }
+   function editTurevTrade(seq, e) {
+       if (e) e.stopPropagation();
+       const trade = turevTrades.find(t => t.seq === seq);
+       if (!trade) return;
+       editingTradeSeq = seq;
+       const d = trade.inputs;
+       const cleanVal = (v) => (v === '-' || v === undefined || v === null) ? '' : v;
+       document.getElementById('SPOT_DATE').value = cleanVal(d.spotDate);
+       document.getElementById('VALUE_DATE').value = cleanVal(d.valueDate);
+       document.getElementById('DAYS').value = cleanVal(d.days);
+       document.getElementById('SPOT_RATE').value = cleanVal(d.spotRate);
+       document.getElementById('SWAP_POINT').value = cleanVal(d.swapPoint);
+       document.getElementById('FORWARD_RATE').value = cleanVal(d.forwardRate);
+       document.getElementById('BASE_RATE').value = cleanVal(d.baseRate);
+       document.getElementById('PROFIT_RATE').value = cleanVal(d.profitRate);
+       document.getElementById('ts_usd').value = cleanVal(d.usdAmount);
+       document.getElementById('ts_tl').value = cleanVal(d.tlAmount);
+       hideTradeTooltip();
+       renderTurevTradesList();
+   }
+   function toggleTurevTrade(seq, e) {
+       if (e) e.stopPropagation();
+       const trade = turevTrades.find(t => t.seq === seq);
+       if (trade) {
+           trade.active = !trade.active;
+           renderTurevTradesList();
+           recalculateTurevMatrix();
+       }
+   }
+   function deleteTurevTrade(seq, e) {
+       if (e) e.stopPropagation();
+       hideTradeTooltip();
+       if (editingTradeSeq === seq) {
+           editingTradeSeq = null;
+           clearCalcInputsOnly();
+       }
+       turevTrades = turevTrades.filter(t => t.seq !== seq);
+       if (turevTrades.length === 0) {
+           turevTradeSeq = 0;
+       }
+       renderTurevTradesList();
+       recalculateTurevMatrix();
+   }
+   function showTradeTooltip(trade, el) {
+       const tooltip = document.getElementById('tsTradeTooltip');
+       if (!tooltip || !trade) return;
+       const d = trade.inputs;
+       tooltip.innerHTML = `
+<div class="ts-trade-tooltip-title">İŞLEM ${trade.seq} - ${trade.days} GÜN ${trade.active ? '' : '(Pasif)'}</div>
+<div class="ts-trade-tooltip-row"><span>SPOT TARİHİ:</span><span>${d.spotDate}</span></div>
+<div class="ts-trade-tooltip-row"><span>VADE TARİHİ:</span><span>${d.valueDate}</span></div>
+<div class="ts-trade-tooltip-row"><span>GÜN:</span><span>${d.days}</span></div>
+<div class="ts-trade-tooltip-row"><span>SPOT KUR:</span><span>${d.spotRate}</span></div>
+<div class="ts-trade-tooltip-row"><span>SWAP POINT:</span><span>${d.swapPoint}</span></div>
+<div class="ts-trade-tooltip-row"><span>FORWARD KUR:</span><span>${d.forwardRate}</span></div>
+<div class="ts-trade-tooltip-row"><span>SOFR:</span><span>${d.baseRate}</span></div>
+<div class="ts-trade-tooltip-row"><span>PROFIT RATE:</span><span>${d.profitRate}</span></div>
+<div class="ts-trade-tooltip-row"><span>USD TUTAR:</span><span>${d.usdAmount}</span></div>
+<div class="ts-trade-tooltip-row"><span>TL TUTAR:</span><span>${d.tlAmount}</span></div>
+       `;
+       tooltip.style.display = 'block';
+       const rect = el.getBoundingClientRect();
+       const tipH = tooltip.offsetHeight || 200;
+       let top = rect.top;
+       if (top + tipH > window.innerHeight - 10) {
+           top = Math.max(10, window.innerHeight - tipH - 10);
+       }
+       tooltip.style.left = (rect.right + 10) + 'px';
+       tooltip.style.top = top + 'px';
+   }
+   function hideTradeTooltip() {
+       const tooltip = document.getElementById('tsTradeTooltip');
+       if (tooltip) tooltip.style.display = 'none';
+   }
+   function renderTurevTradesList() {
+       const container = document.getElementById('turev-trades-list');
+       if (!container) return;
+       container.innerHTML = '';
+       const gearSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
+       const eyeOnSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+       const eyeOffSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+       turevTrades.forEach((trade, idx) => {
+           const row = document.createElement('div');
+           row.className = 'ts-trade-item' + (trade.active ? '' : ' inactive') + (editingTradeSeq === trade.seq ? ' editing' : '');
+           row.draggable = true;
+           row.dataset.index = idx;
+           row.innerHTML = `
+<div class="ts-trade-left">
+<span class="ts-drag-handle" title="Sıralamak için sürükleyin">⋮⋮</span>
+<span class="ts-trade-label">İŞLEM ${trade.seq}- ${trade.days} GÜN</span>
+</div>
+<div class="ts-trade-actions">
+<button type="button" class="ts-edit-btn" title="İşlemi Düzenle" onclick="editTurevTrade(${trade.seq}, event)">${gearSvg}</button>
+<button type="button" class="ts-eye-btn ${trade.active ? '' : 'off'}" title="${trade.active ? 'Gizle (Pasif Yap)' : 'Göster (Aktif Yap)'}" onclick="toggleTurevTrade(${trade.seq}, event)">${trade.active ? eyeOnSvg : eyeOffSvg}</button>
+<button type="button" class="ts-del-btn" title="İşlemi Sil" onclick="deleteTurevTrade(${trade.seq}, event)">X</button>
+</div>
+           `;
+           row.addEventListener('mouseenter', () => {
+               if (draggedTradeIdx === null) showTradeTooltip(trade, row);
+           });
+           row.addEventListener('mouseleave', () => {
+               hideTradeTooltip();
+           });
+           row.addEventListener('dragstart', (e) => {
+               draggedTradeIdx = idx;
+               hideTradeTooltip();
+               row.classList.add('dragging');
+               e.dataTransfer.effectAllowed = 'move';
+               e.dataTransfer.setData('text/plain', String(idx));
+           });
+           row.addEventListener('dragover', (e) => {
+               e.preventDefault();
+               e.dataTransfer.dropEffect = 'move';
+               if (draggedTradeIdx !== null && draggedTradeIdx !== idx) {
+                   row.classList.add('drag-over');
+               }
+           });
+           row.addEventListener('dragleave', () => {
+               row.classList.remove('drag-over');
+           });
+           row.addEventListener('drop', (e) => {
+               e.preventDefault();
+               row.classList.remove('drag-over');
+               if (draggedTradeIdx !== null && draggedTradeIdx !== idx) {
+                   const moved = turevTrades.splice(draggedTradeIdx, 1)[0];
+                   turevTrades.splice(idx, 0, moved);
+                   draggedTradeIdx = null;
+                   renderTurevTradesList();
+                   recalculateTurevMatrix();
+               }
+           });
+           row.addEventListener('dragend', () => {
+               draggedTradeIdx = null;
+               row.classList.remove('dragging');
+               document.querySelectorAll('.ts-trade-item').forEach(el => el.classList.remove('drag-over'));
+           });
+           container.appendChild(row);
+       });
+   }
+   function recalculateTurevMatrix() {
+       // 1. Reset işlemini tüm hücrelere uygula: data-initial'a geri döndür
+       document.querySelectorAll('.turev-cell').forEach(cell => {
+           cell.setAttribute('data-val', cell.getAttribute('data-initial'));
+       });
+       const activeTrades = turevTrades.filter(t => t.active);
+       if (activeTrades.length === 0) {
+           applyTurevColorRules();
+           return;
+       }
+       const ktGroups = {};
+       document.querySelectorAll('.turev-cell').forEach(cell => {
+           const kt = cell.getAttribute('data-kt');
+           if(!ktGroups[kt]) ktGroups[kt] = [];
+           ktGroups[kt].push(cell);
+       });
+       for(const kt in ktGroups) {
+           let rowsData = [];
+           ktGroups[kt].forEach(cell => {
+               const initialVal = parseFloat(cell.getAttribute('data-initial')) || 0;
+               // Başlangıçta 0 olanlar (boş hücreler) hesaplamaya dahil edilmesin
+               if (initialVal === 0) {
+                   rowsData.push({ cell, skip: true });
+                   return;
+               }
+               const ltStr = cell.getAttribute('data-limit-date');
+               const ltDt = parseTurkishDate(ltStr);
+               ltDt.setHours(0,0,0,0);
+               const dDate = new Date(ltDt);
+               dDate.setDate(dDate.getDate() - 1);
+               let sim_r7 = parseFloat(cell.getAttribute('data-r7')) || 0;
+               let sim_r30 = parseFloat(cell.getAttribute('data-r30')) || 0;
+               let sim_r365 = parseFloat(cell.getAttribute('data-r365')) || 0;
+               const t7 = parseFloat(cell.getAttribute('data-t7')) || 0;
+               const t30 = parseFloat(cell.getAttribute('data-t30')) || 0;
+               const t365 = parseFloat(cell.getAttribute('data-t365')) || 0;
+               activeTrades.forEach(trade => {
+                   const inTrade = (ltDt > trade.startDt && ltDt <= trade.endDt);
+                   if (!inTrade) return;
+                   const diffTime = trade.endDt.getTime() - dDate.getTime();
+                   const dateDif = Math.round(diffTime / (1000 * 3600 * 24));
+                   if (dateDif >= 0 && dateDif <= 7) sim_r7 += trade.tlVal;
+                   if (dateDif >= 0 && dateDif <= 30) sim_r30 += trade.tlVal;
+                   if (dateDif >= 0 && dateDif <= 365) sim_r365 += trade.tlVal;
+               });
+               rowsData.push({ cell, sim_r7, sim_r30, sim_r365, t7, t30, t365, skip: false });
+           });
+           for (let i = 0; i < rowsData.length; i++) {
+               if (rowsData[i].skip) continue;
+               let max7 = 0, max30 = 0, max365 = 0;
+               let start7 = Math.max(0, i - 6);
+               for (let j = start7; j <= i; j++) if (!rowsData[j].skip && rowsData[j].sim_r7 > max7) max7 = rowsData[j].sim_r7;
+               let start30 = Math.max(0, i - 29);
+               for (let j = start30; j <= i; j++) if (!rowsData[j].skip && rowsData[j].sim_r30 > max30) max30 = rowsData[j].sim_r30;
+               let start365 = Math.max(0, i - 364);
+               for (let j = start365; j <= i; j++) if (!rowsData[j].skip && rowsData[j].sim_r365 > max365) max365 = rowsData[j].sim_r365;
+               let limit7 = rowsData[i].t7 - max7;
+               let limit30 = rowsData[i].t30 - max30;
+               let limit365 = rowsData[i].t365 - max365;
+               let minLimit = Math.min(limit7, limit30, limit365);
+               rowsData[i].cell.setAttribute('data-val', minLimit);
+           }
+       }
+       applyTurevColorRules();
+   }
+   function initTurevRules() {
+       const container = document.getElementById('turev-color-rules');
+       if(!container) return;
+       container.innerHTML = '';
+       addTurevColorRule(-999999999999, 0, '#ff4444');
+       addTurevColorRule(0.01, 1000000000, '#ff9800');
+       addTurevColorRule(1000000000.01, 2000000000, '#ffeb3b');
+       addTurevColorRule(2000000000.01, 999999999999, '#4caf50');
+   }
+   function addTurevColorRule(min = 0, max = 0, color = '#ffffff') {
+       const container = document.getElementById('turev-color-rules');
+       if(!container) return;
+       const row = document.createElement('div');
+       row.style.display = 'flex';
+       row.style.gap = '5px';
+       row.style.marginBottom = '5px';
+       const minInput = document.createElement('input');
+       minInput.type = 'text'; minInput.className = 'color-rule-input';
+       minInput.value = formatDotComma(min);
+       minInput.style.width = '35%'; minInput.style.background = '#2a2a2a'; minInput.style.color = '#fff'; minInput.style.border = '1px solid #444'; minInput.style.padding = '2px';
+       minInput.onblur = (e) => { e.target.value = formatDotComma(parseTurkishFloat(e.target.value)); applyTurevColorRules(); };
+       minInput.onkeydown = handleMKB;
+       const maxInput = document.createElement('input');
+       maxInput.type = 'text'; maxInput.className = 'color-rule-input';
+       maxInput.value = formatDotComma(max);
+       maxInput.style.width = '35%'; maxInput.style.background = '#2a2a2a'; maxInput.style.color = '#fff'; maxInput.style.border = '1px solid #444'; maxInput.style.padding = '2px';
+       maxInput.onblur = (e) => { e.target.value = formatDotComma(parseTurkishFloat(e.target.value)); applyTurevColorRules(); };
+       maxInput.onkeydown = handleMKB;
+       const colorInput = document.createElement('input');
+       colorInput.type = 'color'; colorInput.value = color; colorInput.style.width = '20%'; colorInput.style.border = 'none'; colorInput.style.background = 'transparent'; colorInput.style.cursor = 'pointer';
+       colorInput.onchange = applyTurevColorRules;
+       const delBtn = document.createElement('button');
+       delBtn.innerText = 'X'; delBtn.style.width = '10%'; delBtn.style.background = '#ff4444'; delBtn.style.color = '#fff'; delBtn.style.border = 'none'; delBtn.style.cursor = 'pointer'; delBtn.style.borderRadius = '3px';
+       delBtn.onclick = () => { row.remove(); applyTurevColorRules(); };
+       row.appendChild(minInput); row.appendChild(maxInput); row.appendChild(colorInput); row.appendChild(delBtn);
+       container.appendChild(row);
+   }
+   function applyTurevColorRules() {
+       const container = document.getElementById('turev-color-rules');
+       if(!container) return;
+       const rules = [];
+       container.querySelectorAll('div').forEach(row => {
+           const inputs = row.querySelectorAll('input');
+           if(inputs.length === 3) {
+               rules.push({
+                   min: parseTurkishFloat(inputs[0].value),
+                   max: parseTurkishFloat(inputs[1].value),
+                   color: inputs[2].value
+               });
+           }
+       });
+       const cells = document.querySelectorAll('.turev-cell');
+       cells.forEach(cell => {
+           let val = parseFloat(cell.getAttribute('data-val')) || 0;
+           let initial = parseFloat(cell.getAttribute('data-initial')) || 0;
+           if (initial === 0) {
+               cell.innerText = "";
+               return;
+           }
+           // Determine arrow
+           let arrowHtml = "";
+           if (val > initial) {
+               arrowHtml = '<span style="color: #27ae60; margin-right: 4px;">▲</span>';
+           } else if (val < initial) {
+               arrowHtml = '<span style="color: #e74c3c; margin-right: 4px;">▼</span>';
+           } else {
+               arrowHtml = '<span style="margin-right: 14px;"></span>'; // Placeholder to align
+           }
+           // Determine text color
+           let textColor = '#ffffff';
+           for(let i=0; i<rules.length; i++) {
+               if(val >= rules[i].min && val <= rules[i].max) {
+                   textColor = rules[i].color;
+                   break;
+               }
+           }
+           // Set content
+           cell.innerHTML = arrowHtml + `<span style="color: ${textColor};">${formatBMK(val)}</span>`;
+       });
+   }
+</script>
+{% endblock %}
+<!-- EOF templates/turev_sihirbazi.html -->

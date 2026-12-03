@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Majula - Cash Flow{% endblock %}
+{% block content %}
+<div class="row g-1">
+<div class="col-md-12 d-flex flex-column">
+<div class="box-title" style="background:#004d40; display: flex; justify-content: space-between; align-items: center; padding: 6px 15px; height: 30px; shrink: 0;">
+<span style="font-size: 11px; font-weight: bold; letter-spacing: 0.5px;">CASH FLOW (YURT DIŞI)</span>
+<div style="display: flex; align-items: center; gap: 6px;">
+<label for="usdToggle" style="font-size: 12px; cursor: pointer; color:#f1c40f; font-weight:bold;">$ (USD KARŞILIK GÖSTER)</label>
+<input type="checkbox" id="usdToggle" onchange="toggleCurrency()" style="cursor: pointer; transform: scale(1.1);">
+</div>
+</div>
+<div class="limit-scroll-area" style="height: 100%; min-height: 750px; overflow-y: auto; border: 1px solid #333; background: #161616; padding-right: 20px;">
+<table class="table-fixed" style="width: auto; min-width: 800px; margin-right: auto; margin-left: 0;">
+<thead>
+<tr>
+<th style="width: 300px; font-size: 11px; padding: 5px;">MUHABİR BANKA ADI</th>
+<th style="width: 100px; font-size: 11px; padding: 5px;">DÖVİZ (FEC)</th>
+<th class="text-right" style="width: 150px; font-size: 11px; padding: 5px; padding-right: 15px;">BAKİYE T-1</th>
+<th class="text-right" style="width: 150px; font-size: 11px; padding: 5px; padding-right: 15px;">BAKİYE TD</th>
+<th class="text-right" style="width: 150px; font-size: 11px; padding: 5px; padding-right: 15px;">BAKİYE TM</th>
+</tr>
+</thead>
+<tbody>
+                   {% for row in cf_data %}
+                   {% set fec_clean = row.FEC|string|trim|upper %}
+<tr class="{% if fec_clean == 'USD' %}row-usd{% elif fec_clean == 'EUR' %}row-eur{% elif fec_clean == 'GBP' %}row-gbp{% elif fec_clean == 'CHF' %}row-chf{% elif fec_clean == 'JPY' %}row-jpy{% elif fec_clean.startswith('X') %}row-gold{% else %}row-other{% endif %}" style="height: 24px;">
+<td class="text-truncate" title="{{ row.MUHABİR }}" style="font-size: 11px; padding-left: 10px; font-weight: 500;">{{ row.MUHABİR }}</td>
+<td class="text-center fw-bold" style="font-size: 11px;">{{ row.FEC }}</td>
+<td class="amount-val val-orig {% if row.BAKİYE_T1_IS_NEG %}negative-val{% endif %}" style="font-size: 11px; padding-right: 15px;">{{ row.BAKİYE_T1 }}</td>
+<td class="amount-val val-orig {% if row.BAKİYE_TD_IS_NEG %}negative-val{% endif %}" style="font-size: 11px; padding-right: 15px;">{{ row.BAKİYE_TD }}</td>
+<td class="amount-val val-orig {% if row.BAKİYE_TM_IS_NEG %}negative-val{% endif %}" style="font-size: 11px; padding-right: 15px;">{{ row.BAKİYE_TM }}</td>
+<td class="amount-val val-usd hidden-row {% if row.BAKİYE_USD_T1_IS_NEG %}negative-val{% endif %}" style="color: #ffffff; font-size: 11px; padding-right: 15px; display: none;">{{ row.BAKİYE_USD_T1 }}</td>
+<td class="amount-val val-usd hidden-row {% if row.BAKİYE_USD_TD_IS_NEG %}negative-val{% endif %}" style="color: #ffffff; font-size: 11px; padding-right: 15px; display: none;">{{ row.BAKİYE_USD_TD }}</td>
+<td class="amount-val val-usd hidden-row {% if row.BAKİYE_USD_TM_IS_NEG %}negative-val{% endif %}" style="color: #ffffff; font-size: 11px; padding-right: 15px; display: none;">{{ row.BAKİYE_USD_TM }}</td>
+</tr>
+                   {% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+</div>
+{% endblock %}

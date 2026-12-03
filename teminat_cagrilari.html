@@ -1,0 +1,462 @@
+<!-- templates/teminat_cagrilari.html -->
+{% extends "base.html" %} 
+{% block title %}BOA Dashboard - Teminat Çağrıları{% endblock %} 
+{% block content %} 
+<!-- ECharts Kütüphanesi -->
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+<style>
+    .page-layout {
+        display: flex;
+        height: calc(100vh - 60px);
+        overflow: hidden;
+        background: #1a1a1a;
+        color: #fff;
+    }
+    .filter-sidebar {
+        width: 240px; padding: 10px; background: #222; border-right: 1px solid #444; overflow-y: auto; flex-shrink: 0;
+    }
+    .main-content {
+        flex: 1; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .tables-section {
+        display: flex; gap: 10px; padding: 10px; height: 50%; overflow: hidden;
+    }
+    .table-wrapper {
+        flex: 1; background: #252525; border: 1px solid #444; border-radius: 4px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .table-title {
+        font-size: 11px; font-weight: bold; color: #f1c40f; text-align: center; margin: 0; padding: 5px; background: #333; border-bottom: 1px solid #444; flex-shrink: 0;
+    }
+    .table-scroller {
+        flex: 1; overflow: auto; padding: 5px;
+    }
+    .compact-table {
+        border-collapse: collapse; width: max-content; font-size: 10px;
+    }
+    .compact-table th, .compact-table td {
+        border: 1px solid #444; padding: 4px 6px; white-space: nowrap; text-align: right;
+    }
+    .compact-table td.left-align { text-align: left; }
+    .compact-table th { background: #333; position: sticky; top: 0; z-index: 10; text-align: center; }
+    .compact-table .filter-row th { top: 23px; z-index: 11; padding: 2px; }
+
+    /* INPUT GENİŞLİK FIX */
+    .col-filter-input {
+        width: 40px; min-width: 100%; box-sizing: border-box; background: #111; color: #fff; border: 1px solid #555; padding: 2px; font-size: 9px;
+    }
+
+    .chart-section {
+        flex: 1; padding: 0 10px 10px 10px;
+    }
+    #tcChart {
+        width: 100%; height: 100%; background: #1e1e1e; border: 1px solid #444; border-radius: 4px;
+    }
+
+    .filter-block { margin-bottom: 15px; }
+    .filter-label { font-size: 11px; font-weight: bold; color: #ccc; margin-bottom: 5px; border-bottom: 1px solid #444; padding-bottom: 3px; }
+    .calc-select { width: 100%; padding: 4px; background: #333; color: white; border: 1px solid #555; border-radius: 4px; font-size: 11px; margin-bottom: 5px; }
+
+    .musteri-list {
+        max-height: 200px; overflow-y: auto; background: #111; border: 1px solid #444; padding: 5px; border-radius: 3px; font-size: 10px;
+    }
+    .musteri-list label { display: block; cursor: pointer; margin-bottom: 4px; }
+    .musteri-list input { margin-right: 6px; }
+    .btn-action { background: #2980b9; color: white; border: none; padding: 4px 8px; width: 48%; font-size: 10px; font-weight: bold; cursor: pointer; border-radius: 3px; }
+    .btn-action:hover { background: #1c5980; }
+
+    .apply-btn {
+        background-color: #27ae60; color: white; border: none; padding: 8px;
+        width: 100%; font-size: 12px; font-weight: bold; cursor: pointer;
+        margin-bottom: 15px; border-radius: 4px; text-align: center;
+        transition: background-color 0.2s;
+    }
+    .apply-btn:hover { background-color: #1e8449; }
+</style>
+
+<div class="page-layout"> 
+    <!-- SOL FİLTRE BÖLÜMÜ -->
+    <div class="filter-sidebar"> 
+        <div class="box-title" style="font-size: 11px; margin-bottom: 15px; border-bottom: 1px solid #555;">FİLTRELER</div> 
+
+        <button class="apply-btn" onclick="applyAllFilters()">FİLTREYİ UYGULA</button>
+
+        <!-- RAPOR TARİHİ (Sadece Tablo 1'i Etkiler) -->
+        <div class="filter-block"> 
+            <div class="filter-label">Tarih</div> 
+            <div class="filter-input-row" style="display: flex; gap: 5px;"> 
+                <input type="text" id="t1-tarih" readonly style="flex:1; background: #333; color: white; border: 1px solid #555; border-radius: 4px; padding: 4px; font-size: 11px;" placeholder="Tarih Seçiniz"> 
+                <button class="date-btn" onclick="openCalendar('t1-tarih', event)" style="padding: 2px 5px; font-size: 12px; cursor: pointer; border-radius: 4px;">📅</button> 
+            </div> 
+        </div> 
+
+        <!-- GRAFİK ZAMAN / HESAPLAMA -->
+        <div class="filter-block">
+            <div class="filter-label">Grafik Ayarları</div>
+            <select id="timeGroupBy" class="calc-select">
+                <option value="DAY">Zaman: Günlük</option>
+                <option value="MONTH">Zaman: Aylık</option>
+                <option value="YEAR">Zaman: Yıllık</option>
+            </select>
+            <select id="calcType" class="calc-select">
+                <option value="SUM">Hesap: Toplam</option>
+                <option value="AVG">Hesap: Ortalama</option>
+                <option value="MAX">Hesap: Max</option>
+                <option value="MIN">Hesap: Min</option>
+            </select>
+        </div>
+
+        <!-- MÜŞTERİ -->
+        <div class="filter-block">
+            <div class="filter-label">Müşteri</div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <button class="btn-action" onclick="checkAllMusteri(true)">Tümünü Seç</button>
+                <button class="btn-action" onclick="checkAllMusteri(false)" style="background:#c0392b;">Temizle</button>
+            </div>
+            <div id="musteri-list" class="musteri-list"></div>
+        </div>
+    </div> 
+
+    <!-- SAĞ ANA ALAN -->
+    <div class="main-content">
+        <!-- ÜST: 2 TABLO (Yan Yana) -->
+        <div class="tables-section">
+            <!-- TABLO 1: RAPOR -->
+            <div class="table-wrapper">
+                <h4 class="table-title">TEMİNAT ÇAĞRISI RAPORU</h4>
+                <div class="table-scroller">
+                    <table class="compact-table" id="table1">
+                        <thead>
+                            <tr>
+                                {% for col in t1_cols %}
+                                <th>{{ col }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody id="tbody1"></tbody>
+                        <tfoot id="tfoot1" style="background:#2b2b2b;"></tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <!-- TABLO 2: İŞLEMLER -->
+            <div class="table-wrapper">
+                <h4 class="table-title">TEMİNAT ÇAĞRISI İŞLEMLERİ</h4>
+                <div class="table-scroller">
+                    <table class="compact-table" id="table2">
+                        <thead>
+                            <tr>
+                                {% for col in t2_cols %}
+                                <th>{{ col }}</th>
+                                {% endfor %}
+                            </tr>
+                            <tr class="filter-row">
+                                {% for col in t2_cols %}
+                                <th><input type="text" class="col-filter-input t2-input" data-col="{{ loop.index0 }}" placeholder="Ara..." onkeyup="if(event.key === 'Enter') applyAllFilters()"></th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody id="tbody2"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ALT: GRAFİK -->
+        <div class="chart-section">
+            <div id="tcChart"></div>
+        </div>
+    </div>
+</div> 
+
+<!-- Takvim Modalı -->
+<div id="calendarModal" style="display: none; position: absolute; background: #2d2d2d; border: 2px solid #f1c40f; padding: 10px; z-index: 2000; width: 230px; box-shadow: 0 0 20px #000; border-radius: 4px;"> 
+    <span id="calCloseBtn" style="position: absolute; top: 4px; right: 12px; color: #fff; font-size: 22px; cursor: pointer; font-weight: bold; line-height: 1;" onclick="document.getElementById('calendarModal').style.display='none'">&times;</span>
+    <div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;"> 
+        <select id="yearSelect" class="year-selector" onchange="changeMonth(0)" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 80%; font-size: 12px;"></select> 
+        <div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;"> 
+            <button type="button" onclick="changeMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button> 
+            <div id="calendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div> 
+            <button type="button" onclick="changeMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button> 
+        </div> 
+    </div> 
+    <div class="calendar-grid" id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div> 
+    <button class="today-bottom-btn" type="button" onclick="setToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button> 
+</div> 
+
+<script>
+    const rawT1 = {{ t1_data | tojson | safe }};
+    const colsT1 = {{ t1_cols | tojson | safe }};
+    const rawT2 = {{ t2_data | tojson | safe }};
+    const colsT2 = {{ t2_cols | tojson | safe }};
+
+    let myChart = null;
+
+    function getMusteriKey(r) {
+        let m = r['MÜŞTERİ'] || r['Musteri'] || r['MUSTERI'] || r['Müşteri'] || 'BİLİNMEYEN';
+        return String(m).trim();
+    }
+
+    function parseTRFloat(str) {
+        if (!str) return 0;
+        let clean = String(str).replace(/\./g, '').replace(',', '.');
+        let num = parseFloat(clean);
+        return isNaN(num) ? 0 : num;
+    }
+
+    function formatNumberTR(val, maxDec = 2) {
+        if (isNaN(val)) return "0";
+        return Number(val).toLocaleString('tr-TR', {minimumFractionDigits: maxDec, maximumFractionDigits: maxDec});
+    }
+
+    function parseCustomDate(str) { 
+        if(!str) return null; let clean = str.trim(); 
+        let p = clean.split(/[\/\.\-]/); 
+        if(p.length === 3) {
+            if (p[0].length === 4) return new Date(p[0], p[1]-1, p[2]);
+            return new Date(p[2], p[1]-1, p[0]); 
+        }
+        return null; 
+    } 
+    function formatDateToString(dt) {
+        return String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + '/' + dt.getFullYear();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        myChart = echarts.init(document.getElementById('tcChart'), 'dark');
+        initMusteriList();
+        document.getElementById('t1-tarih').value = formatDateToString(new Date());
+
+        if (typeof onFieldChange === 'function') { 
+            const originalOnFieldChange = onFieldChange; 
+            onFieldChange = function(id) { 
+                originalOnFieldChange(id); 
+            }; 
+        } 
+        applyAllFilters();
+        window.addEventListener('resize', () => { if(myChart) myChart.resize(); });
+    });
+
+    function initMusteriList() {
+        let setM = new Set();
+        [rawT1, rawT2].forEach(dataArr => {
+            dataArr.forEach(r => { setM.add(getMusteriKey(r)); });
+        });
+        let mHtml = "";
+        Array.from(setM).sort().forEach(m => {
+            mHtml += `<label><input type="checkbox" value="${m}" checked> ${m}</label>`;
+        });
+        document.getElementById('musteri-list').innerHTML = mHtml;
+    }
+
+    function checkAllMusteri(state) {
+        document.querySelectorAll('#musteri-list input[type="checkbox"]').forEach(cb => cb.checked = state);
+    }
+
+    function applyAllFilters() {
+        filterTables();
+        updateChart();
+    }
+
+    function buildTableHtml(data, columns) {
+        let html = "";
+        data.forEach(r => {
+            html += "<tr>";
+            columns.forEach((c, idx) => {
+                let colUpper = c.toUpperCase();
+                let isLeft = (colUpper.includes('MÜŞTERİ') || colUpper.includes('MUSTERI') || c === 'REFERANS' || colUpper.includes('TİP') || idx === 0);
+                let align = isLeft ? 'class="left-align"' : '';
+                html += `<td ${align}>${r[c] !== undefined ? r[c] : ''}</td>`;
+            });
+            html += "</tr>";
+        });
+        return html;
+    }
+
+    function filterTables() {
+        const selMusteri = Array.from(document.querySelectorAll('#musteri-list input:checked')).map(cb => cb.value);
+        const t1Tarih = document.getElementById('t1-tarih').value.trim();
+        const t2Filters = Array.from(document.querySelectorAll('.t2-input')).map(el => ({ idx: el.getAttribute('data-col'), val: el.value.toLowerCase() }));
+
+        // 1. Tablo ve Dip Toplam
+        let sumNet = 0;
+        let netUsdIdx = colsT1.findIndex(c => c.toUpperCase().includes('NET (USD)'));
+
+        let fT1 = rawT1.filter(r => {
+            if (!selMusteri.includes(getMusteriKey(r))) return false;
+            let d = r['TARİH'] || r['Tarih'] || r['DATE'] || '';
+            if (t1Tarih && d !== t1Tarih) return false;
+            return true;
+        });
+        document.getElementById('tbody1').innerHTML = buildTableHtml(fT1, colsT1);
+
+        if (netUsdIdx !== -1) {
+            fT1.forEach(r => { sumNet += parseTRFloat(r[colsT1[netUsdIdx]] || 0); });
+        }
+
+        let tfootHtml = "<tr>";
+        colsT1.forEach((c, idx) => {
+            if (idx === netUsdIdx) {
+                tfootHtml += `<th style="text-align:right; color:#f1c40f; padding:6px; font-size:12px;">${formatNumberTR(sumNet, 2)}</th>`;
+            } else if (idx === 0) {
+                tfootHtml += `<th class="left-align" style="color:#f1c40f; padding:6px; font-size:11px;">DİP TOPLAM</th>`;
+            } else {
+                tfootHtml += `<th></th>`;
+            }
+        });
+        tfootHtml += "</tr>";
+        document.getElementById('tfoot1').innerHTML = tfootHtml;
+
+        // 2. Tablo
+        let fT2 = rawT2.filter(r => {
+            if (!selMusteri.includes(getMusteriKey(r))) return false;
+            let show = true;
+            for (let f of t2Filters) {
+                if (f.val) {
+                    let cVal = String(r[colsT2[f.idx]] || "").toLowerCase();
+                    if (!cVal.includes(f.val)) { show = false; break; }
+                }
+            }
+            return show;
+        });
+        document.getElementById('tbody2').innerHTML = buildTableHtml(fT2, colsT2);
+    }
+
+    function getAggregatedSeriesData(rawData, targetCol, minDate, maxDate) {
+        const selMusteri = Array.from(document.querySelectorAll('#musteri-list input:checked')).map(cb => cb.value);
+        const timeGrp = document.getElementById('timeGroupBy').value;
+        const calcType = document.getElementById('calcType').value;
+
+        let grouped = {};
+        rawData.forEach(r => {
+            if (selMusteri.length > 0 && !selMusteri.includes(getMusteriKey(r))) return;
+            let rawDt = r['TARİH'] || r['Tarih'] || r['DATE'];
+            if(!rawDt) return;
+            let dtObj = parseCustomDate(rawDt);
+            if(!dtObj || dtObj < minDate || dtObj > maxDate) return;
+
+            let grpKey = rawDt; 
+            if(timeGrp === 'MONTH') {
+                grpKey = dtObj.getFullYear() + '-' + String(dtObj.getMonth()+1).padStart(2,'0'); 
+            } else if (timeGrp === 'YEAR') {
+                grpKey = String(dtObj.getFullYear());
+            } else {
+                grpKey = dtObj.getFullYear() + '-' + String(dtObj.getMonth()+1).padStart(2,'0') + '-' + String(dtObj.getDate()).padStart(2,'0'); 
+            }
+
+            let val = parseTRFloat(r[targetCol]);
+            if(!grouped[grpKey]) grouped[grpKey] = [];
+            grouped[grpKey].push(val);
+        });
+
+        let result = [];
+        for (const [k, arr] of Object.entries(grouped)) {
+            let res = 0;
+            if(calcType === 'SUM') res = arr.reduce((a,b)=>a+b, 0);
+            else if(calcType === 'AVG') res = arr.reduce((a,b)=>a+b, 0)/arr.length;
+            else if(calcType === 'MAX') res = Math.max(...arr);
+            else if(calcType === 'MIN') res = Math.min(...arr);
+
+            result.push({ dateKey: k, val: res });
+        }
+        result.sort((a,b) => a.dateKey.localeCompare(b.dateKey));
+        return result;
+    }
+
+    function updateChart() {
+        if (!myChart) return;
+        const maxDate = new Date();
+        const minDate = new Date();
+        minDate.setFullYear(maxDate.getFullYear() - 1);
+
+        let netUsdCol = colsT1.find(c => c.toUpperCase().includes('NET (USD)')) || 'NET (USD)';
+        let tutarUsdCol = colsT2.find(c => c.toUpperCase().includes('TUTAR (USD)')) || 'TUTAR (USD)';
+
+        let s1Raw = getAggregatedSeriesData(rawT1, netUsdCol, minDate, maxDate);
+        let s2Raw = getAggregatedSeriesData(rawT2, tutarUsdCol, minDate, maxDate);
+
+        let datesSet = new Set();
+        s1Raw.forEach(d => datesSet.add(d.dateKey));
+        s2Raw.forEach(d => datesSet.add(d.dateKey));
+        let xAxisData = Array.from(datesSet).sort();
+
+        let map1 = new Map(s1Raw.map(x => [x.dateKey, x.val]));
+        let map2 = new Map(s2Raw.map(x => [x.dateKey, x.val]));
+
+        let s1Data = xAxisData.map(d => map1.has(d) ? map1.get(d) : 0);
+        let s2Data = xAxisData.map(d => map2.has(d) ? map2.get(d) : 0);
+
+        let defaultStartValue = xAxisData.length > 0 ? xAxisData[0] : null;
+        let endValue = xAxisData.length > 0 ? xAxisData[xAxisData.length - 1] : null;
+
+        if (xAxisData.length > 0) {
+            let oneMonthAgo = new Date();
+            oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+
+            let yyyy = oneMonthAgo.getFullYear();
+            let mm = String(oneMonthAgo.getMonth() + 1).padStart(2, '0');
+            let dd = String(oneMonthAgo.getDate()).padStart(2, '0');
+
+            let targetStr = `${yyyy}-${mm}-${dd}`;
+            if (document.getElementById('timeGroupBy').value === 'MONTH') {
+                targetStr = `${yyyy}-${mm}`;
+            } else if (document.getElementById('timeGroupBy').value === 'YEAR') {
+                targetStr = `${yyyy}`;
+            }
+
+            let foundIdx = xAxisData.findIndex(d => d >= targetStr);
+            if (foundIdx !== -1) {
+                defaultStartValue = xAxisData[foundIdx];
+            }
+        }
+
+        let option = {
+            backgroundColor: '#1e1e1e',
+            tooltip: {
+                trigger: 'axis',
+                axisPointer: { type: 'cross' },
+                valueFormatter: (value) => formatNumberTR(value, 0) + ' $'
+            },
+            legend: {
+                data: ['NET BAKİYE (USD)', 'YAPILAN TRANSFERLER (USD)'],
+                textStyle: { color: '#ccc' }, top: 5
+            },
+            grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                data: xAxisData,
+                axisLabel: { color: '#aaa', rotate: 45 }
+            },
+            yAxis: {
+                type: 'value',
+                splitLine: { lineStyle: { color: '#333' } },
+                axisLabel: { formatter: (value) => formatNumberTR(value, 0) }
+            },
+            dataZoom: [
+                { type: 'inside', startValue: defaultStartValue, endValue: endValue },
+                { type: 'slider', startValue: defaultStartValue, endValue: endValue, textStyle: { color: '#fff' }, borderColor: '#555' }
+            ],
+            series: [
+                {
+                    name: 'NET BAKİYE (USD)',
+                    type: 'line',
+                    smooth: true,
+                    symbolSize: 6,
+                    itemStyle: { color: '#f1c40f' },
+                    lineStyle: { width: 3 },
+                    data: s1Data
+                },
+                {
+                    name: 'YAPILAN TRANSFERLER (USD)',
+                    type: 'bar',
+                    barMaxWidth: 30,
+                    itemStyle: { color: '#3498db' },
+                    data: s2Data
+                }
+            ]
+        };
+        myChart.setOption(option, true);
+    }
+</script> 
+{% endblock %}
+<!-- EOF templates/teminat_cagrilari.html -->

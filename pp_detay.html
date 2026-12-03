@@ -1,0 +1,848 @@
+<!-- templates/pp_detay.html -->
+{% extends "base.html" %}
+{% block title %}BOA Dashboard - PP İşlemler Detay{% endblock %}
+{% block content %}
+<!-- ECharts Kütüphanesi -->
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  .performans-layout {
+      display: flex;
+      height: calc(100vh - 60px);
+      overflow: hidden;
+      background: #1a1a1a;
+      color: #fff;
+  }
+  .filter-sidebar {
+      width: 250px;
+      padding: 10px;
+      background: #222;
+      border-right: 1px solid #444;
+      overflow-y: auto;
+      flex-shrink: 0;
+  }
+  .chart-area {
+      flex: 1;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+  }
+  .calc-select {
+      width: 100%;
+      padding: 4px;
+      background: #333;
+      color: white;
+      border: 1px solid #555;
+      border-radius: 4px;
+      margin-bottom: 15px;
+      font-size: 12px;
+  }
+  .btn-apply {
+      background-color: #2980b9;
+      color: white;
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 4px;
+      text-align: center;
+      margin-bottom: 5px;
+  }
+  .btn-apply:hover { background-color: #1c5980; }
+  .btn-clear {
+      background-color: #c0392b;
+      color: white;
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 4px;
+      text-align: center;
+      margin-bottom: 15px;
+  }
+  .btn-clear:hover { background-color: #962d22; }
+  #detayChart {
+      width: 100%;
+      height: 100%;
+      background: #1e1e1e;
+      border: 1px solid #444;
+      border-radius: 4px;
+  }
+  .filter-label-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: bold;
+      color: #ccc;
+      margin-bottom: 5px;
+  }
+  .filter-action-links a {
+      color: #f1c40f;
+      text-decoration: none;
+      font-weight: normal;
+      font-size: 10px;
+  }
+  .filter-action-links a:hover { text-decoration: underline; }
+  .dropdown-toggle-btn {
+      margin-bottom: 5px !important;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+  }
+  .dropdown-search-input {
+      background: transparent;
+      border: none;
+      color: #fff;
+      width: 100%;
+      font-size: 12px;
+      outline: none;
+      padding: 0;
+  }
+  .dropdown-search-input::placeholder {
+      color: #ccc;
+  }
+  .dropdown-container {
+      display: none;
+      border: 1px solid #444;
+      max-height: 180px;
+      overflow-y: auto;
+      background: #2a2a2a;
+      padding: 5px;
+      margin-bottom: 15px;
+      border-radius: 4px;
+  }
+  .breakdown-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #fff;
+      cursor: pointer;
+      background: #333;
+      padding: 6px 8px;
+      border: 1px solid #555;
+      border-radius: 4px;
+      margin-bottom: 15px;
+      user-select: none;
+  }
+  .info-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background-color: #2980b9;
+      color: #fff;
+      font-size: 10px;
+      font-weight: bold;
+      font-style: italic;
+      font-family: Georgia, serif;
+      cursor: pointer;
+      border: 1px solid #4dd0e1;
+      user-select: none;
+  }
+  .info-popup {
+      display: none;
+      position: fixed;
+      width: 310px;
+      background: #1b2226;
+      border: 1px solid #f1c40f;
+      color: #eee;
+      padding: 10px 12px;
+      font-size: 11px;
+      line-height: 1.45;
+      border-radius: 5px;
+      z-index: 9999;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+  }
+</style>
+<div class="performans-layout">
+<!-- SOL TARAF: FİLTRELEME ALANI -->
+<div class="filter-sidebar">
+<div class="box-title" style="font-size: 11px; margin-bottom: 15px; border-bottom: 1px solid #555;">FİLTRELER</div>
+<!-- 1. AKSİYON BUTONLARI -->
+<button class="btn-apply" onclick="applyFilters()">FİLTREYİ UYGULA</button>
+<button class="btn-clear" onclick="clearAllFilters()">TÜM FİLTRELERİ TEMİZLE</button>
+<!-- 2. MÜŞTERİ KIRILIMI KULLAN -->
+<div class="filter-block">
+<label class="breakdown-box">
+<input type="checkbox" id="useCustomerBreakdown" style="cursor: pointer;">
+<span>Müşteri kırılımı kullan</span>
+</label>
+</div>
+<!-- 3. ZAMAN PERİYODU (X EKSENİ) -->
+<div class="filter-block">
+<div class="filter-label">Zaman Periyodu (X Ekseni)</div>
+<select id="timeGroupBy" class="calc-select">
+<option value="DAY" selected>Günlük</option>
+<option value="WEEK">Haftalık</option>
+<option value="MONTH">Aylık</option>
+</select>
+</div>
+<!-- 4. BAŞLANGIÇ TARİHİ -->
+<div class="filter-block">
+<div class="filter-label">Başlangıç Tarihi</div>
+<div class="filter-input-row">
+<input type="text" id="filter-tarih-start" placeholder="Başlangıç">
+<button class="date-btn" onclick="openCalendar('filter-tarih-start', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-tarih-start').value='';">X</button>
+</div>
+<div class="filter-input-row">
+<input type="text" id="filter-tarih-end" placeholder="Bitiş">
+<button class="date-btn" onclick="openCalendar('filter-tarih-end', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-tarih-end').value='';">X</button>
+</div>
+</div>
+<!-- 5. GRUP FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>GRUP</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-grup', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-grup', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-grup-container')">
+<input type="text" id="grup-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterGrupList()" onfocus="openFilterDropdown('dd-grup-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-grup-container" class="dropdown-container">
+<div id="dd-grup" class="multi-filter-dropdown"></div>
+</div>
+</div>
+<!-- 6. MÜŞTERİ FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>MÜŞTERİ</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-musteri', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-musteri', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-musteri-container')">
+<input type="text" id="musteri-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterMusteriList()" onfocus="openFilterDropdown('dd-musteri-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-musteri-container" class="dropdown-container">
+<div id="dd-musteri" class="multi-filter-dropdown"></div>
+</div>
+</div>
+<!-- 7. GÜN FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>GÜN</span>
+<span class="filter-action-links">
+<a href="#" onclick="clearGunFilter(); return false;">Temizle</a>
+</span>
+</div>
+<div style="display:flex; gap:5px; margin-bottom:15px;">
+<input type="number" id="gun-min" placeholder="Min" class="calc-select" style="margin-bottom:0; flex:1;">
+<input type="number" id="gun-max" placeholder="Max" class="calc-select" style="margin-bottom:0; flex:1;">
+</div>
+</div>
+<!-- 8. FEC FİLTRESİ (Tek Seçim Zorunlu, Default: TRY) -->
+<div class="filter-block">
+<div class="filter-label">FEC</div>
+<select id="fecSelect" class="calc-select"></select>
+</div>
+<!-- 9. SEÇİM FİLTRESİ (Zorunlu İki Seçim, Default: Orijinal) -->
+<div class="filter-block">
+<div class="filter-label">SEÇİM</div>
+<select id="secimSelect" class="calc-select">
+<option value="ORIJINAL" selected>Orijinal</option>
+<option value="USD">USD Karşılığı</option>
+</select>
+</div>
+<!-- 10. GRAFİK TİPİ FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>GRAFİK TİPİ</span>
+<span class="info-icon" onmouseenter="showChartTypeInfo(event)" onmouseleave="hideChartTypeInfo()">i</span>
+</div>
+<select id="chartTypeSelect" class="calc-select">
+<option value="OPEN" selected>Açık İşlemleri Göster</option>
+<option value="NEW">Yeni İşlemleri Göster</option>
+</select>
+</div>
+</div>
+<!-- SAĞ TARAF: GRAFİK ALANI -->
+<div class="chart-area">
+<div id="detayChart"></div>
+</div>
+</div>
+ 
+<!-- GRAFİK TİPİ AÇIKLAMA POP-UP -->
+<div id="chartTypeInfoPopup" class="info-popup">
+<div style="color:#f1c40f; font-weight:bold; margin-bottom:6px; border-bottom:1px solid #444; padding-bottom:3px;">Grafik Tipi Gösterim Farkı</div>
+<div style="margin-bottom:6px;">
+<strong style="color:#00e676;">Açık İşlemleri Göster:</strong> Seçili tarih aralığındaki her bir günde vadesi devam eden (açık olan) tüm işlemlerin toplam tutarını ve ağırlıklı ortalama oranını gösterir. Seçili tarihten önce açılmış olup vadesi devam eden işlemler de dahil edilir.
+</div>
+<div style="margin-bottom:6px;">
+<strong style="color:#4dd0e1;">Yeni İşlemleri Göster:</strong> Sadece <b>BAŞLANGIÇ</b> tarihi seçili tarih aralığında olan işlemleri getirir ve yalnızca işlemin açıldığı günde gösterir; geriden gelen açık işlemler görüntülenmez. İşlem olmayan günlerde çizgi grafik sıfıra düşmez, kesik (boş) görünür.
+</div>
+<div style="color:#ccc; font-size:10px; background:#14191c; padding:6px; border-radius:4px; border-left:2px solid #f1c40f;">
+<b>Örnek:</b> 1 Ocak tarihinde 5 günlük 100M TRY işlem yapıldığında ve 1 Ocak - 3 Ocak aralığı filtrelendiğinde; <b>Açık İşlemleri Göster</b> seçeneğinde 3 günde de 100M görünür. <b>Yeni İşlemleri Göster</b> seçeneğinde ise sadece 1 Ocak'ta 100M (ve oranı) görünür, işlem olmayan diğer günlerde çizgi kesilir (oran boş gelir).
+</div>
+</div>
+ 
+<!-- Takvim Modalı -->
+<div id="calendarModal" style="display: none; position: absolute; background: #2d2d2d; border: 2px solid #f1c40f; padding: 10px; z-index: 2000; width: 230px; box-shadow: 0 0 20px #000; border-radius: 4px;">
+<span id="calCloseBtn" style="position: absolute; top: 4px; right: 12px; color: #fff; font-size: 22px; cursor: pointer; font-weight: bold; line-height: 1;" onclick="document.getElementById('calendarModal').style.display='none'">&times;</span>
+<div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;">
+<select id="yearSelect" class="year-selector" onchange="changeMonth(0)" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 80%; font-size: 12px;"></select>
+<div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
+<button type="button" onclick="changeMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button>
+<div id="calendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div>
+<button type="button" onclick="changeMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button>
+</div>
+</div>
+<div class="calendar-grid" id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div>
+<button class="today-bottom-btn" type="button" onclick="setToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button>
+</div>
+<script>
+const rawData = {{ data | tojson | safe }};
+const ONE_DAY_MS = 86400000;
+const DEFAULT_PP_GRUP = "KUVEYT TÜRK PORTFÖY YÖNETİMİ A.Ş.";
+let myChart = null;
+ 
+function showChartTypeInfo(e) {
+  const popup = document.getElementById('chartTypeInfoPopup');
+  if (!popup) return;
+  popup.style.display = 'block';
+  const rect = e.currentTarget.getBoundingClientRect();
+  const popH = popup.offsetHeight || 220;
+  let top = rect.top - popH / 2 + rect.height / 2;
+  if (top + popH > window.innerHeight - 10) top = window.innerHeight - popH - 10;
+  if (top < 10) top = 10;
+  popup.style.left = (rect.right + 10) + 'px';
+  popup.style.top = top + 'px';
+}
+ 
+function hideChartTypeInfo() {
+  const popup = document.getElementById('chartTypeInfoPopup');
+  if (popup) popup.style.display = 'none';
+}
+ 
+function parseCustomDate(str) {
+  if (!str) return null;
+  let clean = str.trim().split(' ')[0].split('T')[0];
+  let p = clean.split(/[\/\.\-]/);
+  if (p.length === 3) {
+      if (p[0].length === 4) return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      return new Date(Number(p[2]), Number(p[1]) - 1, Number(p[0]));
+  }
+  return null;
+}
+ 
+function parseUTCDateMs(str) {
+  if (!str) return null;
+  let clean = str.trim().split(' ')[0].split('T')[0];
+  let p = clean.split(/[\/\.\-]/);
+  if (p.length === 3) {
+      if (p[0].length === 4) return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      return Date.UTC(Number(p[2]), Number(p[1]) - 1, Number(p[0]));
+  }
+  return null;
+}
+ 
+function formatUTCDateISO(ms) {
+  let d = new Date(ms);
+  return d.getUTCFullYear() + '-' +
+         String(d.getUTCMonth() + 1).padStart(2, '0') + '-' +
+         String(d.getUTCDate()).padStart(2, '0');
+}
+ 
+function formatNumberTR(val, maxDec = 2) {
+  if (val === null || val === undefined || isNaN(val)) return "0";
+  return Number(val).toLocaleString('tr-TR', { minimumFractionDigits: maxDec, maximumFractionDigits: maxDec });
+}
+ 
+function setDefaultDates() {
+  let d3Months = new Date();
+  d3Months.setMonth(d3Months.getMonth() - 3);
+  document.getElementById('filter-tarih-start').value =
+      String(d3Months.getDate()).padStart(2, '0') + "/" +
+      String(d3Months.getMonth() + 1).padStart(2, '0') + "/" +
+      d3Months.getFullYear();
+ 
+  let dToday = new Date();
+  document.getElementById('filter-tarih-end').value =
+      String(dToday.getDate()).padStart(2, '0') + "/" +
+      String(dToday.getMonth() + 1).padStart(2, '0') + "/" +
+      dToday.getFullYear();
+}
+ 
+function setDefaultGrupSelection() {
+  const checkboxes = Array.from(document.querySelectorAll('#dd-grup input[type="checkbox"]'));
+  const hasDefault = checkboxes.some(cb => cb.value === DEFAULT_PP_GRUP);
+  checkboxes.forEach(cb => {
+      cb.checked = hasDefault ? (cb.value === DEFAULT_PP_GRUP) : true;
+  });
+}
+ 
+function checkAll(id, state) {
+  document.querySelectorAll(`#${id} input[type="checkbox"]`).forEach(cb => cb.checked = state);
+}
+ 
+function clearGunFilter() {
+  document.getElementById('gun-min').value = '';
+  document.getElementById('gun-max').value = '';
+}
+ 
+function openFilterDropdown(id) {
+  let el = document.getElementById(id);
+  if (el) el.style.display = 'block';
+}
+ 
+function toggleFilterDropdown(id) {
+  let el = document.getElementById(id);
+  el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';
+}
+ 
+function filterGrupList() {
+  const input = document.getElementById('grup-search');
+  const filterVal = input ? input.value.toLocaleLowerCase('tr-TR').trim() : '';
+  openFilterDropdown('dd-grup-container');
+  document.querySelectorAll('#dd-grup label').forEach(lbl => {
+      const txt = lbl.textContent.toLocaleLowerCase('tr-TR');
+      lbl.style.display = txt.includes(filterVal) ? 'block' : 'none';
+  });
+}
+ 
+function filterMusteriList() {
+  const input = document.getElementById('musteri-search');
+  const filterVal = input ? input.value.toLocaleLowerCase('tr-TR').trim() : '';
+  openFilterDropdown('dd-musteri-container');
+  document.querySelectorAll('#dd-musteri label').forEach(lbl => {
+      const txt = lbl.textContent.toLocaleLowerCase('tr-TR');
+      lbl.style.display = txt.includes(filterVal) ? 'block' : 'none';
+  });
+}
+ 
+function sortMusteriCustom(a, b) {
+  const getPriority = (str) => {
+      const firstChar = String(str).trim().charAt(0).toLocaleUpperCase('tr-TR');
+      if (firstChar === 'K') return 0;
+      return 1;
+  };
+  const pA = getPriority(a);
+  const pB = getPriority(b);
+  if (pA !== pB) return pA - pB;
+  return String(a).localeCompare(String(b), 'tr-TR');
+}
+ 
+function clearAllFilters() {
+  document.getElementById('useCustomerBreakdown').checked = false;
+  document.getElementById('timeGroupBy').value = 'DAY';
+  setDefaultDates();
+ 
+  const grupSearch = document.getElementById('grup-search');
+  if (grupSearch) grupSearch.value = '';
+  document.querySelectorAll('#dd-grup label').forEach(lbl => lbl.style.display = 'block');
+  setDefaultGrupSelection();
+ 
+  const musSearch = document.getElementById('musteri-search');
+  if (musSearch) musSearch.value = '';
+  document.querySelectorAll('#dd-musteri label').forEach(lbl => lbl.style.display = 'block');
+  checkAll('dd-musteri', true);
+  clearGunFilter();
+ 
+  const fecSel = document.getElementById('fecSelect');
+  if (fecSel) {
+      if (Array.from(fecSel.options).some(o => o.value === 'TRY')) {
+          fecSel.value = 'TRY';
+      } else if (fecSel.options.length > 0) {
+          fecSel.selectedIndex = 0;
+      }
+  }
+  document.getElementById('secimSelect').value = 'ORIJINAL';
+  document.getElementById('chartTypeSelect').value = 'OPEN';
+ 
+  document.querySelectorAll('.dropdown-container').forEach(el => el.style.display = 'none');
+  applyFilters();
+}
+ 
+document.addEventListener("DOMContentLoaded", function() {
+  myChart = echarts.init(document.getElementById('detayChart'), 'dark');
+  if (typeof onFieldChange === 'function') {
+      const originalOnFieldChange = onFieldChange;
+      onFieldChange = function(id) {
+          originalOnFieldChange(id);
+      };
+  }
+  document.querySelectorAll('.date-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+          const yearSelect = document.getElementById('yearSelect');
+          if (yearSelect) {
+              const currentYear = new Date().getFullYear();
+              if (yearSelect.options.length === 0 || parseInt(yearSelect.options[0].value) > currentYear - 2) {
+                  let selectedVal = yearSelect.value;
+                  yearSelect.innerHTML = '';
+                  for (let i = currentYear - 5; i <= currentYear + 5; i++) {
+                      let opt = document.createElement('option');
+                      opt.value = i;
+                      opt.innerText = i;
+                      if (i == selectedVal) opt.selected = true;
+                      yearSelect.appendChild(opt);
+                  }
+                  if (!selectedVal) yearSelect.value = currentYear;
+              }
+          }
+      });
+  });
+ 
+  // GRUP, MÜŞTERİ ve FEC Listelerini Dinamik Doldur
+  const grupSet = new Set();
+  const musteriSet = new Set();
+  const fecSet = new Set();
+ 
+  rawData.forEach(row => {
+      let grp = String(row['GRUP'] || 'BİLİNMEYEN').trim();
+      row['GRUP_CLEAN'] = grp;
+      grupSet.add(grp);
+ 
+      let m = String(row['MÜŞTERİ'] || 'BİLİNMEYEN').trim().substring(0, 30);
+      row['MÜŞTERİ_30'] = m;
+      musteriSet.add(m);
+ 
+      let f = String(row['FEC'] || '').trim().toUpperCase();
+      if (f) fecSet.add(f);
+  });
+ 
+  const grupEl = document.getElementById('dd-grup');
+  let grupHtml = '';
+  Array.from(grupSet).sort((a, b) => String(a).localeCompare(String(b), 'tr-TR')).forEach(val => {
+      grupHtml += `<label style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${val}" style="margin-right:6px;"> ${val}</label>`;
+  });
+  grupEl.innerHTML = grupHtml;
+  setDefaultGrupSelection();
+ 
+  const musEl = document.getElementById('dd-musteri');
+  let musHtml = '';
+  Array.from(musteriSet).sort(sortMusteriCustom).forEach(val => {
+      musHtml += `<label style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${val}" checked style="margin-right:6px;"> ${val}</label>`;
+  });
+  musEl.innerHTML = musHtml;
+ 
+  // FEC Dinamik Liste (TRY Default Seçili)
+  if (fecSet.size === 0) {
+      ['TRY', 'USD', 'EUR'].forEach(c => fecSet.add(c));
+  }
+  const priorityOrder = ['TRY', 'USD', 'EUR'];
+  const sortedFec = Array.from(fecSet).sort((a, b) => {
+      const idxA = priorityOrder.indexOf(a);
+      const idxB = priorityOrder.indexOf(b);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.localeCompare(b, 'tr-TR');
+  });
+ 
+  const fecSelectEl = document.getElementById('fecSelect');
+  const defaultFec = fecSet.has('TRY') ? 'TRY' : sortedFec[0];
+  fecSelectEl.innerHTML = sortedFec.map(f => `<option value="${f}" ${f === defaultFec ? 'selected' : ''}>${f}</option>`).join('');
+ 
+  window.addEventListener('resize', function() {
+      if (myChart) myChart.resize();
+  });
+ 
+  // Varsayılan Tarihler: Başlangıç 3 Ay Öncesi, Bitiş Bugün (gg/aa/yyyy)
+  setDefaultDates();
+  applyFilters();
+});
+ 
+function getPeriodKey(rawDt, timeGroupBy) {
+  if (!rawDt) return null;
+  if (timeGroupBy === 'DAY') {
+      return rawDt;
+  } else if (timeGroupBy === 'MONTH') {
+      return rawDt.substring(0, 7) + '-01';
+  } else if (timeGroupBy === 'WEEK') {
+      let p = rawDt.split('-');
+      let d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+      let day = d.getUTCDay();
+      let diff = d.getUTCDate() - day + (day === 0 ? -6 : 1);
+      let mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), diff));
+      return mon.getUTCFullYear() + '-' +
+             String(mon.getUTCMonth() + 1).padStart(2, '0') + '-' +
+             String(mon.getUTCDate()).padStart(2, '0');
+  }
+  return rawDt;
+}
+ 
+function applyFilters() {
+  const useBreakdown = document.getElementById('useCustomerBreakdown').checked;
+  const timeGroupBy = document.getElementById('timeGroupBy').value;
+  const chartType = document.getElementById('chartTypeSelect').value;
+  const startStr = document.getElementById('filter-tarih-start').value;
+  const endStr = document.getElementById('filter-tarih-end').value;
+  const tStart = parseCustomDate(startStr);
+  const tEnd = parseCustomDate(endStr);
+  const tStartUTC = parseUTCDateMs(startStr);
+  const tEndUTC = parseUTCDateMs(endStr);
+ 
+  const selGrup = Array.from(document.querySelectorAll('#dd-grup input:checked')).map(cb => cb.value);
+  const selMusteri = Array.from(document.querySelectorAll('#dd-musteri input:checked')).map(cb => cb.value);
+  const gunMin = document.getElementById('gun-min').value;
+  const gunMax = document.getElementById('gun-max').value;
+  const selFec = document.getElementById('fecSelect').value;
+  const selSecim = document.getElementById('secimSelect').value;
+ 
+  let filtered = rawData.filter(r => {
+      let grp = r['GRUP_CLEAN'] || String(r['GRUP'] || 'BİLİNMEYEN').trim();
+      if (!selGrup.includes(grp)) return false;
+ 
+      let m = r['MÜŞTERİ_30'] || String(r['MÜŞTERİ'] || 'BİLİNMEYEN').trim().substring(0, 30);
+      if (!selMusteri.includes(m)) return false;
+ 
+      let f = String(r['FEC'] || '').trim().toUpperCase();
+      if (selFec && f !== selFec) return false;
+ 
+      let gNum = Number(r['GÜN'] || 0);
+      if (gunMin !== "" && gNum < Number(gunMin)) return false;
+      if (gunMax !== "" && gNum > Number(gunMax)) return false;
+ 
+      let dBas = parseUTCDateMs(r['BAŞLANGIÇ']);
+      let dVade = parseUTCDateMs(r['VADE']);
+      if (dBas === null) return false;
+      if (dVade === null || dVade <= dBas) dVade = dBas + ONE_DAY_MS;
+ 
+      if (chartType === 'NEW') {
+          // Sadece BAŞLANGIÇ tarihi seçili aralıkta olan yeni işlemler
+          if (tStartUTC !== null && dBas < tStartUTC) return false;
+          if (tEndUTC !== null && dBas > tEndUTC) return false;
+      } else {
+          // Seçili tarih aralığında açık olan (geriden gelenler dahil) işlemler
+          if (tStartUTC !== null && dVade <= tStartUTC) return false;
+          if (tEndUTC !== null && dBas > tEndUTC) return false;
+      }
+      return true;
+  });
+ 
+  updateChart(filtered, useBreakdown, timeGroupBy, tStart, tEnd, tStartUTC, tEndUTC, selSecim, chartType);
+}
+ 
+function updateChart(filtered, useBreakdown, timeGroupBy, tStart, tEnd, tStartUTC, tEndUTC, selSecim, chartType) {
+  let rateByPeriod = {};
+  let seriesMap = {};
+  let periodDaysMap = {};
+ 
+  const isUsdMode = (selSecim === 'USD');
+  let minMs = tStartUTC;
+  let maxMs = tEndUTC;
+ 
+  let defaultLabel = '';
+  if (chartType === 'NEW') {
+      defaultLabel = isUsdMode ? 'TOPLAM YENİ İŞLEM TUTARI (USD)' : 'TOPLAM YENİ İŞLEM TUTARI';
+  } else {
+      defaultLabel = isUsdMode ? 'TOPLAM AÇIK TUTAR (USD)' : 'TOPLAM AÇIK TUTAR';
+  }
+ 
+  filtered.forEach(r => {
+      let startMs = parseUTCDateMs(r['BAŞLANGIÇ']);
+      let vadeMs = parseUTCDateMs(r['VADE']);
+      if (startMs === null) return;
+      if (vadeMs === null || vadeMs <= startMs) {
+          vadeMs = startMs + ONE_DAY_MS;
+      }
+ 
+      let tutarOrig = Number(r['TUTAR']) || 0;
+      let tutarUsd = Number(r['TUTAR (USD)']) || 0;
+      let lineAmount = isUsdMode ? tutarUsd : tutarOrig;
+      let oran = Number(r['ORAN (365)']) || 0;
+      let musteri = r['MÜŞTERİ_30'] || String(r['MÜŞTERİ'] || 'BİLİNMEYEN').trim().substring(0, 30);
+      let groupKey = useBreakdown ? musteri : defaultLabel;
+ 
+      if (chartType === 'NEW') {
+          // Yeni İşlemleri Göster: Sadece işlemin açıldığı BAŞLANGIÇ gününde gösterilir
+          if (minMs === null || startMs < minMs) minMs = startMs;
+          if (maxMs === null || startMs > maxMs) maxMs = startMs;
+ 
+          let dayIso = formatUTCDateISO(startMs);
+          let dt = getPeriodKey(dayIso, timeGroupBy);
+ 
+          if (!rateByPeriod[dt]) {
+              rateByPeriod[dt] = { tutarSum: 0, weightedOranSum: 0 };
+          }
+          rateByPeriod[dt].tutarSum += tutarOrig;
+          rateByPeriod[dt].weightedOranSum += (tutarOrig * oran);
+ 
+          if (!seriesMap[groupKey]) seriesMap[groupKey] = {};
+          if (!seriesMap[groupKey][dt]) seriesMap[groupKey][dt] = 0;
+          seriesMap[groupKey][dt] += lineAmount;
+      } else {
+          // Açık İşlemleri Göster: BAŞLANGIÇ (dahil) - VADE (hariç) arasındaki seçili günlerde açık bakiye
+          let loopStart = (tStartUTC !== null && startMs < tStartUTC) ? tStartUTC : startMs;
+          let loopEnd = (tEndUTC !== null && vadeMs > (tEndUTC + ONE_DAY_MS)) ? (tEndUTC + ONE_DAY_MS) : vadeMs;
+ 
+          for (let ms = loopStart; ms < loopEnd; ms += ONE_DAY_MS) {
+              if (minMs === null || ms < minMs) minMs = ms;
+              if (maxMs === null || ms > maxMs) maxMs = ms;
+ 
+              let dayIso = formatUTCDateISO(ms);
+              let dt = getPeriodKey(dayIso, timeGroupBy);
+ 
+              if (!periodDaysMap[dt]) {
+                  periodDaysMap[dt] = new Set();
+              }
+              periodDaysMap[dt].add(dayIso);
+ 
+              if (!rateByPeriod[dt]) {
+                  rateByPeriod[dt] = { tutarSum: 0, weightedOranSum: 0 };
+              }
+              rateByPeriod[dt].tutarSum += tutarOrig;
+              rateByPeriod[dt].weightedOranSum += (tutarOrig * oran);
+ 
+              if (!seriesMap[groupKey]) seriesMap[groupKey] = {};
+              if (!seriesMap[groupKey][dt]) seriesMap[groupKey][dt] = 0;
+              seriesMap[groupKey][dt] += lineAmount;
+          }
+      }
+  });
+ 
+  // Tarih aralığındaki tüm periyotları oluştur
+  let allPeriods = [];
+  if (minMs !== null && maxMs !== null && minMs <= maxMs) {
+      let pSet = new Set();
+      for (let ms = minMs; ms <= maxMs; ms += ONE_DAY_MS) {
+          pSet.add(getPeriodKey(formatUTCDateISO(ms), timeGroupBy));
+      }
+      allPeriods = Array.from(pSet).sort((a, b) => new Date(a) - new Date(b));
+  }
+ 
+  if (!useBreakdown && Object.keys(seriesMap).length === 0 && allPeriods.length > 0) {
+      seriesMap[defaultLabel] = {};
+  }
+ 
+  let echartsSeries = [];
+ 
+  // 1. İkincil Y Ekseni: ORAN (365) Ağırlıklı Ortalama (İşlem olmayan günlerde boş)
+  let ratePoints = [];
+  let periodKeysForRate = allPeriods.length > 0 ? allPeriods : Object.keys(rateByPeriod).sort((a, b) => new Date(a) - new Date(b));
+  periodKeysForRate.forEach(dt => {
+      let obj = rateByPeriod[dt];
+      if (obj && obj.tutarSum > 0) {
+          let wOran = obj.weightedOranSum / obj.tutarSum;
+          ratePoints.push([dt, Number(wOran.toFixed(4))]);
+      }
+  });
+ 
+  echartsSeries.push({
+      name: 'ORAN (365) (Ağ. Ort.)',
+      type: 'bar',
+      yAxisIndex: 1,
+      barMaxWidth: 26,
+      itemStyle: {
+          color: 'rgba(241, 196, 15, 0.28)',
+          borderColor: '#f1c40f',
+          borderWidth: 1
+      },
+      z: 1,
+      tooltip: {
+          valueFormatter: (value) => value !== null && value !== undefined ? ('%' + formatNumberTR(value, 2)) : ''
+      },
+      data: ratePoints
+  });
+ 
+  // 2. Birincil Y Ekseni: Tutar Çizgi Serisi / Serileri (Yeni İşlemlerde işlem olmayan günlerde null ile kesik)
+  Object.keys(seriesMap).sort(sortMusteriCustom).forEach(seriesName => {
+      let dataPoints = [];
+      let periodKeys = allPeriods.length > 0 ? allPeriods : Object.keys(seriesMap[seriesName]).sort((a, b) => new Date(a) - new Date(b));
+      periodKeys.forEach(dt => {
+          let hasVal = seriesMap[seriesName][dt] !== undefined && seriesMap[seriesName][dt] !== 0;
+          if (chartType === 'NEW' && !hasVal) {
+              dataPoints.push([dt, null]);
+          } else {
+              let rawVal = seriesMap[seriesName][dt] || 0;
+              let divisor = (chartType === 'NEW' || timeGroupBy === 'DAY') ? 1 : (periodDaysMap[dt] ? periodDaysMap[dt].size : 1);
+              let finalVal = rawVal / divisor;
+              dataPoints.push([dt, finalVal]);
+          }
+      });
+ 
+      echartsSeries.push({
+          name: seriesName,
+          type: 'line',
+          yAxisIndex: 0,
+          smooth: true,
+          connectNulls: false,
+          showSymbol: chartType === 'NEW',
+          symbolSize: 6,
+          lineStyle: { width: 2 },
+          z: 3,
+          tooltip: {
+              valueFormatter: (value) => value !== null && value !== undefined ? formatNumberTR(value, 0) : '-'
+          },
+          data: dataPoints
+      });
+  });
+ 
+  let xAxisConfig = {
+      type: 'time',
+      splitLine: { show: false },
+      axisLine: { lineStyle: { color: '#888' } }
+  };
+  if (tStart) xAxisConfig.min = tStart.getTime();
+  if (tEnd) xAxisConfig.max = tEnd.getTime();
+ 
+  let yAxisLeftName = '';
+  if (chartType === 'NEW') {
+      yAxisLeftName = isUsdMode ? 'YENİ İŞLEM TUTARI (USD)' : 'YENİ İŞLEM TUTARI';
+  } else {
+      yAxisLeftName = isUsdMode ? 'AÇIK TUTAR (USD)' : 'AÇIK TUTAR';
+  }
+ 
+  let option = {
+      backgroundColor: '#1e1e1e',
+      tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'cross' }
+      },
+      legend: {
+          type: 'scroll',
+          top: 10,
+          textStyle: { color: '#ccc' }
+      },
+      grid: {
+          left: '3%',
+          right: '4%',
+          bottom: '15%',
+          containLabel: true
+      },
+      xAxis: xAxisConfig,
+      yAxis: [
+          {
+              type: 'value',
+              name: yAxisLeftName,
+              position: 'left',
+              splitLine: { lineStyle: { color: '#333' } },
+              axisLabel: { formatter: (value) => formatNumberTR(value, 0) }
+          },
+          {
+              type: 'value',
+              name: 'ORAN (365) (%)',
+              position: 'right',
+              splitLine: { show: false },
+              axisLabel: { formatter: (value) => '%' + formatNumberTR(value, 2) }
+          }
+      ],
+      dataZoom: [
+          { type: 'inside', start: 0, end: 100 },
+          { type: 'slider', start: 0, end: 100, textStyle: { color: '#fff' }, borderColor: '#555' }
+      ],
+      series: echartsSeries
+  };
+  myChart.setOption(option, true);
+}
+</script>
+{% endblock %}
+<!-- EOF templates/pp_detay.html -->

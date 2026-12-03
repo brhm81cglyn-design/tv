@@ -1,0 +1,685 @@
+<!-- templates/teminat_projeksiyon.html -->
+{% extends "base.html" %}
+{% block title %}Majula - Stres Testi{% endblock %}
+{% block content %}
+<!-- SheetJS Kütüphanesi -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+   .section-title { font-size: 14px; color: #f1c40f; border-bottom: 1px solid #555; margin-bottom: 10px; margin-top: 20px; font-weight: bold; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center;}
+   .data-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 11px; }
+   .data-table th, .data-table td { border: 1px solid #444; padding: 4px 6px; text-align: left; color: #eee; }
+   .data-table th { background-color: #263238; color: #00e676; font-weight: bold; position: sticky; top: 0; z-index: 10; cursor: pointer; user-select: none; }
+   .data-table th:hover { background-color: #37474f; }
+   .data-table tbody tr:hover { background-color: #37474f; }
+   .num-col { text-align: right !important; }
+   .filter-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;}
+   .filter-select { background-color: #222; color: #fff; border: 1px solid #555; padding: 4px; font-size: 12px; border-radius: 4px; }
+   .usd-col { color: #4dd0e1 !important; font-weight: bold; }
+   .export-btn {
+       background-color: #008744; color: white; border: none; padding: 6px 10px;
+       font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 4px; text-align: center;
+   }
+   .export-btn:hover { background-color: #006c36; }
+   .rate-cell { cursor: pointer; user-select: none; white-space: nowrap; }
+   .rate-edit-input {
+       width: 70px; background: #111; color: #f1c40f; border: 1px solid #f1c40f;
+       text-align: right; font-size: 11px; padding: 0 3px; border-radius: 2px; outline: none;
+   }
+   .rate-clear-btn {
+       background-color: #c0392b; color: #fff; border: none; padding: 1px 4px;
+       font-size: 9px; font-weight: bold; border-radius: 3px; cursor: pointer; margin-left: 3px;
+   }
+   .rate-clear-btn:hover { background-color: #e74c3c; }
+</style>
+<div class="row m-0 p-0">
+<div class="col-md-8 p-1">
+<!-- BANKA BAZINDA MTM -->
+<div class="section-title">
+<span>BANKA BAZINDA MTM</span>
+<div style="display: flex; align-items: center; gap: 10px;">
+<label style="font-size:12px; color:#ccc; text-transform:none; margin:0;">Müşteri Seçimi:</label>
+<select id="customerFilter" class="filter-select" onchange="updateFilter()">
+<option value="ALL">TÜMÜ (DİP TOPLAM)</option>
+                   {% for c in customers %}
+<option value="{{ c }}">{{ c }}</option>
+                   {% endfor %}
+</select>
+</div>
+</div>
+<div>
+<table class="data-table" id="banka-table" data-dir="asc">
+<thead>
+<tr>
+<th onclick="sortTable('banka-table', 0, false)">MÜŞTERİ</th>
+<th onclick="sortTable('banka-table', 1, false)">FEC</th>
+<th onclick="sortTable('banka-table', 2, true)" class="num-col">MTM ORIGINAL</th>
+<th onclick="sortTable('banka-table', 3, true)" class="num-col">INITIAL MARGIN</th>
+<th onclick="sortTable('banka-table', 4, true)" class="num-col usd-col">INITIAL MARGIN (USD)</th>
+<th onclick="sortTable('banka-table', 5, true)" class="num-col">RAPOR NET</th>
+<th onclick="sortTable('banka-table', 6, true)" class="num-col usd-col">RAPOR NET (USD)</th>
+<th onclick="sortTable('banka-table', 7, true)" class="num-col">FARK</th>
+<th onclick="sortTable('banka-table', 8, true)" class="num-col usd-col">FARK (USD)</th>
+<th onclick="sortTable('banka-table', 9, true)" class="num-col usd-col">MTM USD</th>
+</tr>
+</thead>
+<tbody id="banka-tbody">
+                   {% for row in banka_mtm %}
+<tr data-musteri="{{ row['MÜŞTERİ'] }}" {% if row['MÜŞTERİ'] == 'DİP TOPLAM' %}style="background-color: #1a5276; font-weight: bold;"{% endif %}>
+<td>{{ row['MÜŞTERİ'] }}</td>
+<td>{{ row['MARGIN_CCY'] }}</td>
+<td class="num-col">{{ row['MTM Original'] }}</td>
+<td class="num-col">{{ row['INITIAL_MARGIN'] }}</td>
+<td class="num-col usd-col">{{ row['INITIAL MARGIN (USD)'] }}</td>
+<td class="num-col">{{ row['RAPOR NET'] }}</td>
+<td class="num-col usd-col">{{ row['RAPOR NET (USD)'] }}</td>
+                       {% if row['MÜŞTERİ'] == 'DİP TOPLAM' %}
+<td class="num-col"></td>
+                       {% else %}
+<td class="num-col">{{ row['FARK'] }}</td>
+                       {% endif %}
+<td class="num-col usd-col">{{ row['FARK (USD)'] }}</td>
+<td class="num-col usd-col">{{ row['MTM USD'] }}</td>
+</tr>
+                   {% endfor %}
+</tbody>
+</table>
+</div>
+<!-- İŞLEM DETAY -->
+<div class="section-title">
+<span>İŞLEM DETAY</span>
+<button class="export-btn" onclick="exportIslemToExcel()">Excel'e Çıktı Ver</button>
+</div>
+<div style="max-height: 600px; overflow-y: auto;">
+<table class="data-table" id="islem-table" data-dir="asc">
+<thead>
+<tr>
+<th onclick="sortTable('islem-table', 0, false)">REFERANS</th>
+<th onclick="sortTable('islem-table', 1, false)">MÜŞTERİ</th>
+<th onclick="sortTable('islem-table', 2, false)">ÇİFT</th>
+<th onclick="sortTable('islem-table', 3, false)">YÖN</th>
+<th onclick="sortTable('islem-table', 4, false)">VADE</th>
+<th onclick="sortTable('islem-table', 5, true)" class="num-col">VKG</th>
+<th onclick="sortTable('islem-table', 6, true)" class="num-col">BAZ TUTAR</th>
+<th onclick="sortTable('islem-table', 7, true)" class="num-col">UZAK KUR</th>
+<th onclick="sortTable('islem-table', 8, true)" class="num-col">MTM (Zayıf Döviz)</th>
+<th onclick="sortTable('islem-table', 9, true)" class="num-col">MTM Original</th>
+</tr>
+</thead>
+<tbody id="islem-tbody">
+                   {% for row in islem_detay %}
+<tr data-musteri="{{ row['MÜŞTERİ'] }}">
+<td>{{ row['REFERANS'] }}</td>
+<td>{{ row['MÜŞTERİ'] }}</td>
+<td>{{ row['ÇİFT'] }}</td>
+<td>{{ row['YÖN'] }}</td>
+<td>{{ row['VADE'] }}</td>
+<td class="num-col">{{ row['VKG'] }}</td>
+<td class="num-col">{{ row['BAZ TUTAR'] }}</td>
+<td class="num-col">{{ row['UZAK KUR'] }}</td>
+<td class="num-col">{{ row['MTM (Zayıf Döviz)'] }}</td>
+<td class="num-col">{{ row['MTM Original'] }}</td>
+</tr>
+                   {% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+<div class="col-md-4 p-1">
+<!-- STRES TESTİ -->
+<div class="section-title" style="margin-top:0;">
+    <span>STRES TESTİ</span>
+    <button class="export-btn" onclick="recalculateManualRates()">YENİDEN HESAPLA</button>
+</div>
+<div class="filter-row">
+<input type="number" id="bufferInput" class="filter-select" placeholder="Buffer Kontrol (Milyon USD)" style="font-style: italic; width: 210px;" oninput="calculateBuffer()">
+<span id="bufferResult" style="color: #f1c40f; font-weight: bold; font-size: 11px;"></span>
+<span id="manualSimResult" style="font-weight: bold; font-size: 11px;"></span>
+</div>
+<div>
+<table class="data-table">
+<thead>
+<tr>
+<th>KUR (%)</th>
+<th class="num-col">MTM USD</th>
+<th class="num-col">DEĞİŞİM</th>
+</tr>
+</thead>
+<tbody id="proj-tbody">
+<!-- JS renders here dynamically based on dropdown -->
+</tbody>
+</table>
+</div>
+<!-- KURLAR -->
+<div class="section-title">KURLAR</div>
+<div style="display: flex; gap: 6px; align-items: flex-start; margin-bottom: 15px;">
+    <!-- Sol Tablo: Metal Kurları -->
+    <table class="data-table" style="flex: 1.45; margin-bottom: 0;">
+        <thead>
+            <tr>
+                <th>ÇİFT</th>
+                <th class="num-col">KUR (gr.)</th>
+                <th class="num-col">KUR (oz)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in kurlar_tablo %}
+            {% if row['ÇİFT'][:1] == 'X' %}
+            {% set pair_m = row['ÇİFT'] %}
+            {% set rate_gr = row['MidRate'] %}
+            {% set rate_oz = row['MidRate'] * 31.1035 %}
+            <tr>
+                <td>{{ pair_m }}</td>
+                <td class="num-col rate-cell" data-pair="{{ pair_m }}" data-unit="gr" data-orig="{{ "%.5f"|format(rate_gr) }}" ondblclick="editRateCell(this)" title="Değiştirmek için çift tıklayın">
+                    <span class="rate-text">{{ "%.5f"|format(rate_gr) }}</span>
+                    <button type="button" class="rate-clear-btn" style="display:none;" onclick="resetRateCell(event, '{{ pair_m }}')">Temizle</button>
+                </td>
+                <td class="num-col rate-cell" data-pair="{{ pair_m }}" data-unit="oz" data-orig="{{ "%.5f"|format(rate_oz) }}" ondblclick="editRateCell(this)" title="Değiştirmek için çift tıklayın">
+                    <span class="rate-text">{{ "%.5f"|format(rate_oz) }}</span>
+                    <button type="button" class="rate-clear-btn" style="display:none;" onclick="resetRateCell(event, '{{ pair_m }}')">Temizle</button>
+                </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <!-- Sağ Tablo: FX Kurları -->
+    <table class="data-table" style="flex: 1; margin-bottom: 0;">
+        <thead>
+            <tr>
+                <th>ÇİFT</th>
+                <th class="num-col">KUR</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in kurlar_tablo %}
+            {% if row['ÇİFT'][:1] != 'X' %}
+            {% set pair_fx = row['ÇİFT'] %}
+            {% set rate_fx = row['MidRate'] %}
+            <tr>
+                <td>{{ pair_fx }}</td>
+                <td class="num-col rate-cell" data-pair="{{ pair_fx }}" data-unit="fx" data-orig="{{ "%.5f"|format(rate_fx) }}" ondblclick="editRateCell(this)" title="Değiştirmek için çift tıklayın">
+                    <span class="rate-text">{{ "%.5f"|format(rate_fx) }}</span>
+                    <button type="button" class="rate-clear-btn" style="display:none;" onclick="resetRateCell(event, '{{ pair_fx }}')">Temizle</button>
+                </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<!-- İŞLEM ÖZETİ -->
+<div class="section-title">İŞLEM ÖZETİ</div>
+<div style="max-height: 400px; overflow-y: auto;">
+<table class="data-table">
+<thead>
+<tr>
+<th>ÇİFT</th>
+<th class="num-col">İŞLEM SAYISI</th>
+<th class="num-col">TOPLAM BAZ TUTAR</th>
+<th class="num-col">UZAK KUR (AĞ. ORT.)</th>
+<th class="num-col">MTM (USD)</th>
+</tr>
+</thead>
+<tbody>
+                   {% for row in islem_ozeti %}
+<tr>
+<td>{{ row['ÇİFT'] }}</td>
+<td class="num-col">{{ row['İŞLEM SAYISI'] }}</td>
+<td class="num-col">{{ row['TOPLAM BAZ TUTAR'] }}</td>
+<td class="num-col">{{ row['UZAK KUR (AĞ. ORT.)'] }}</td>
+<td class="num-col">{{ row['MTM (USD)'] }}</td>
+</tr>
+                   {% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<script>
+const shockData = {{ projeksiyon | tojson | safe }};
+const rawKurlar = {{ raw_kurlar | tojson | safe }};
+const rawIslem = {{ raw_islem | tojson | safe }};
+const ONS_FACTOR = 31.1035;
+
+let manualRates = {};
+let isManualActive = false;
+
+function editRateCell(td) {
+   if (td.querySelector("input")) return;
+   const pair = td.dataset.pair;
+   const unit = td.dataset.unit;
+   const origVal = parseFloat(td.dataset.orig);
+
+   let currentVal = origVal;
+   if (manualRates[pair] !== undefined) {
+       if (unit === "gr") currentVal = manualRates[pair].gr;
+       else if (unit === "oz") currentVal = manualRates[pair].oz;
+       else currentVal = manualRates[pair].gr;
+   }
+
+   const rateText = td.querySelector(".rate-text");
+   const clearBtn = td.querySelector(".rate-clear-btn");
+   rateText.style.display = "none";
+   clearBtn.style.display = "none";
+
+   const input = document.createElement("input");
+   input.type = "text";
+   input.className = "rate-edit-input";
+   input.value = Number(currentVal.toFixed(5));
+
+   input.onkeydown = function(e) {
+       if (e.key === "Enter") {
+           e.preventDefault();
+           input.blur();
+       } else if (e.key === "Escape") {
+           input.dataset.cancel = "1";
+           input.blur();
+       }
+   };
+
+   input.onblur = function() {
+       commitRateEdit(td, input);
+   };
+
+   td.appendChild(input);
+   input.focus();
+   input.select();
+}
+
+function commitRateEdit(td, input) {
+   if (!input || !input.parentNode) return;
+   const pair = td.dataset.pair;
+   const unit = td.dataset.unit;
+   const origVal = parseFloat(td.dataset.orig);
+   const rateText = td.querySelector(".rate-text");
+   const clearBtn = td.querySelector(".rate-clear-btn");
+
+   if (input.dataset.cancel !== "1") {
+       let parsed = parseFloat(input.value.trim().replace(",", "."));
+       if (!isNaN(parsed) && parsed > 0 && Math.abs(parsed - origVal) > 1e-9) {
+           if (unit === "gr") {
+               manualRates[pair] = {
+                   gr: parsed,
+                   oz: parsed * ONS_FACTOR,
+                   editedUnit: "gr"
+               };
+           } else if (unit === "oz") {
+               manualRates[pair] = {
+                   gr: parsed / ONS_FACTOR,
+                   oz: parsed,
+                   editedUnit: "oz"
+               };
+           } else {
+               manualRates[pair] = {
+                   gr: parsed,
+                   oz: parsed,
+                   editedUnit: "fx"
+               };
+           }
+       } else if (!isNaN(parsed) && Math.abs(parsed - origVal) <= 1e-9) {
+           delete manualRates[pair];
+       }
+   }
+
+   input.remove();
+
+   if (manualRates[pair] !== undefined) {
+       // Eğer aynı çiftin diğer hücresinde (gr/oz) açık kalmış Temizle butonu varsa düzenle
+       document.querySelectorAll(`.rate-cell[data-pair="${pair}"]`).forEach(cell => {
+           const cUnit = cell.dataset.unit;
+           const cOrig = parseFloat(cell.dataset.orig);
+           const cText = cell.querySelector(".rate-text");
+           const cBtn = cell.querySelector(".rate-clear-btn");
+           if (cUnit === manualRates[pair].editedUnit) {
+               const valToShow = cUnit === "oz" ? manualRates[pair].oz : manualRates[pair].gr;
+               cText.innerText = valToShow.toFixed(5);
+               cText.style.color = "#f1c40f";
+               cText.style.fontWeight = "bold";
+               cText.style.display = "inline";
+               cBtn.style.display = "inline-block";
+           } else {
+               cBtn.style.display = "none";
+           }
+       });
+   } else {
+       document.querySelectorAll(`.rate-cell[data-pair="${pair}"]`).forEach(cell => {
+           const cOrig = parseFloat(cell.dataset.orig);
+           const cText = cell.querySelector(".rate-text");
+           const cBtn = cell.querySelector(".rate-clear-btn");
+           cText.innerText = cOrig.toFixed(5);
+           cText.style.color = "";
+           cText.style.fontWeight = "";
+           cText.style.display = "inline";
+           cBtn.style.display = "none";
+       });
+   }
+}
+
+function syncMetalPartnerCells() {
+   Object.keys(manualRates).forEach(pair => {
+       const info = manualRates[pair];
+       document.querySelectorAll(`.rate-cell[data-pair="${pair}"]`).forEach(cell => {
+           const cUnit = cell.dataset.unit;
+           const cText = cell.querySelector(".rate-text");
+           const cBtn = cell.querySelector(".rate-clear-btn");
+           if (cUnit === "gr") {
+               cText.innerText = info.gr.toFixed(5);
+               cText.style.color = "#f1c40f";
+               cText.style.fontWeight = "bold";
+               cBtn.style.display = info.editedUnit === "gr" ? "inline-block" : "none";
+           } else if (cUnit === "oz") {
+               cText.innerText = info.oz.toFixed(5);
+               cText.style.color = "#f1c40f";
+               cText.style.fontWeight = "bold";
+               cBtn.style.display = info.editedUnit === "oz" ? "inline-block" : "none";
+           }
+       });
+   });
+}
+
+function resetRateCell(e, pair) {
+   e.stopPropagation();
+   delete manualRates[pair];
+
+   document.querySelectorAll(`.rate-cell[data-pair="${pair}"]`).forEach(td => {
+       const origVal = parseFloat(td.dataset.orig);
+       const rateText = td.querySelector(".rate-text");
+       const clearBtn = td.querySelector(".rate-clear-btn");
+       rateText.innerText = origVal.toFixed(5);
+       rateText.style.color = "";
+       rateText.style.fontWeight = "";
+       rateText.style.display = "inline";
+       clearBtn.style.display = "none";
+   });
+
+   if (Object.keys(manualRates).length === 0) {
+       isManualActive = false;
+       document.getElementById("manualSimResult").innerHTML = "";
+   } else if (isManualActive) {
+       recalculateManualRates();
+   }
+}
+
+function getSpotJS(ccy1, ccy2, ratesMap) {
+   if (ccy1 === ccy2) return 1.0;
+   const p1 = ccy1 + "/" + ccy2;
+   if (ratesMap[p1] !== undefined) return ratesMap[p1];
+   const p2 = ccy2 + "/" + ccy1;
+   if (ratesMap[p2] !== undefined && ratesMap[p2] !== 0) return 1.0 / ratesMap[p2];
+
+   if (ratesMap[ccy1 + "/TRY"] !== undefined && ratesMap[ccy2 + "/TRY"] !== undefined && ratesMap[ccy2 + "/TRY"] !== 0) {
+       return ratesMap[ccy1 + "/TRY"] / ratesMap[ccy2 + "/TRY"];
+   }
+   if (ratesMap[ccy1 + "/USD"] !== undefined && ratesMap[ccy2 + "/USD"] !== undefined && ratesMap[ccy2 + "/USD"] !== 0) {
+       return ratesMap[ccy1 + "/USD"] / ratesMap[ccy2 + "/USD"];
+   }
+   return 1.0;
+}
+
+function computeTotalMtmWithRates(ratesMap, selectedCustomer) {
+   const groups = {};
+   rawIslem.forEach(r => {
+       if (selectedCustomer !== "ALL" && r["MÜŞTERİ"] !== selectedCustomer) return;
+
+       const spot = getSpotJS(r.BASE_CCY, r.WEAK_CCY, ratesMap);
+       const F = spot * (1.0 + r.DEPO_WEAK * r.VKG / 360.0) / (1.0 + r.DEPO_BASE * r.VKG / 360.0);
+
+       let plWeak = 0.0;
+       if (r["YÖN"] === "BUY>SELL") {
+           plWeak = (r["UZAK KUR"] - F) * r["BAZ TUTAR"];
+       } else if (r["YÖN"] === "SELL>BUY") {
+           plWeak = (F - r["UZAK KUR"]) * r["BAZ TUTAR"];
+       }
+
+       const mtmWeak = plWeak / (1.0 + r.DEPO_WEAK * r.VKG / 360.0);
+       const crossWm = getSpotJS(r.WEAK_CCY, r.MARGIN_CCY, ratesMap);
+       const mtmOriginal = mtmWeak * crossWm;
+
+       const gKey = r["MÜŞTERİ NO"] + "||" + r["MÜŞTERİ"] + "||" + r.MARGIN_CCY;
+       if (!groups[gKey]) {
+           groups[gKey] = {
+               mtmOriginalSum: 0.0,
+               initialMargin: r.INITIAL_MARGIN,
+               marginCcy: r.MARGIN_CCY
+           };
+       }
+       groups[gKey].mtmOriginalSum += mtmOriginal;
+   });
+
+   let totalUsd = 0.0;
+   Object.values(groups).forEach(g => {
+       const crossMu = getSpotJS(g.marginCcy, "USD", ratesMap);
+       totalUsd += (g.mtmOriginalSum + g.initialMargin) * crossMu;
+   });
+   return totalUsd;
+}
+
+function recalculateManualRates() {
+   document.querySelectorAll(".rate-edit-input").forEach(inp => {
+       commitRateEdit(inp.parentElement, inp);
+   });
+
+   const resultSpan = document.getElementById("manualSimResult");
+   if (Object.keys(manualRates).length === 0) {
+       isManualActive = false;
+       resultSpan.innerHTML = "";
+       return;
+   }
+
+   // Yeniden Hesapla'ya basıldığında gram değiştirdiyse ons'u, ons değiştirdiyse gram'ı güncelle
+   syncMetalPartnerCells();
+
+   isManualActive = true;
+   const selected = document.getElementById("customerFilter").value;
+
+   let base_mtm = 0;
+   const zeroObj = shockData.find(x => x.ShockVal === 0);
+   if (zeroObj) {
+       base_mtm = selected === "ALL" ? zeroObj.Total_MTM_USD : (zeroObj.Customers[selected] || 0);
+   }
+
+   const activeRatesMap = Object.assign({}, rawKurlar);
+   Object.keys(manualRates).forEach(pair => {
+       activeRatesMap[pair] = manualRates[pair].gr;
+   });
+
+   const new_mtm = computeTotalMtmWithRates(activeRatesMap, selected);
+   const degisim = new_mtm - base_mtm;
+
+   const fmt = (v) => v.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+   let deg_color = "#ccc";
+   if (degisim > 0) deg_color = "#00e676";
+   else if (degisim < 0) deg_color = "#ff4444";
+
+   const deg_str = degisim > 0 ? "+" + fmt(degisim) : (degisim === 0 ? "0.00" : fmt(degisim));
+
+   resultSpan.innerHTML = `<span style="color:#ccc;">MTM USD:</span> <span style="color:#4dd0e1;">${fmt(new_mtm)}</span> <span style="color:#ccc; margin-left:6px;">Değişim:</span> <span style="color:${deg_color};">${deg_str}</span>`;
+}
+
+function calculateBuffer() {
+   const inputVal = parseFloat(document.getElementById("bufferInput").value);
+   const resultSpan = document.getElementById("bufferResult");
+   if (isNaN(inputVal) || inputVal <= 0) {
+       resultSpan.innerText = "";
+       return;
+   }
+   const selected = document.getElementById("customerFilter").value;
+   // Tablodaki DEĞİŞİM genelde negatif yönlü bir darbe yansıması olduğundan
+   // Buffer kontrolünde hedeflenen zararı (DEĞİŞİM) eksi olarak eşleştiriyoruz.
+   const targetDegisim = -inputVal * 1000000;
+   let base_mtm = 0;
+   const zeroObj = shockData.find(x => x.ShockVal === 0);
+   if (zeroObj) {
+       base_mtm = selected === "ALL" ? zeroObj.Total_MTM_USD : (zeroObj.Customers[selected] || 0);
+   }
+   // Şoklara karşılık gelen değişim değerlerini oluştur.
+   let points = shockData.map(row => {
+       let mtm = selected === "ALL" ? row.Total_MTM_USD : (row.Customers[selected] || 0);
+       return { shock: row.ShockVal, degisim: mtm - base_mtm };
+   });
+   // Küçükten büyüğe (şok oranına göre) sıralama
+   points.sort((a, b) => a.shock - b.shock);
+   let intersections = [];
+   // Çizgi grafiği üzerindeki iki komşu nokta arasında (interpolasyon) arama yapıyoruz.
+   for (let i = 0; i < points.length - 1; i++) {
+       let p1 = points[i];
+       let p2 = points[i+1];
+       if ((targetDegisim >= p1.degisim && targetDegisim <= p2.degisim) || (targetDegisim <= p1.degisim && targetDegisim >= p2.degisim)) {
+           if (p1.degisim === p2.degisim) {
+               if(!intersections.includes(p1.shock)) intersections.push(p1.shock);
+           } else {
+               let exactShock = p1.shock + (targetDegisim - p1.degisim) * (p2.shock - p1.shock) / (p2.degisim - p1.degisim);
+               let rounded = parseFloat(exactShock.toFixed(2));
+               if(!intersections.includes(rounded)) intersections.push(rounded);
+           }
+       }
+   }
+   if (intersections.length > 0) {
+       let txt = intersections.map(s => "%" + s.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})).join(" veya ");
+       resultSpan.innerText = "Başabaş Kur Değişimi: " + txt;
+   } else {
+       resultSpan.innerText = "Başabaş Kur Değişimi: Bulunamadı (Limit Dışı)";
+   }
+}
+function updateFilter() {
+   const selected = document.getElementById("customerFilter").value;
+   // 1. Stres Testi Tablosunu Güncelle
+   const tbody = document.getElementById("proj-tbody");
+   tbody.innerHTML = "";
+   let base_mtm = 0;
+   const zeroObj = shockData.find(x => x.ShockVal === 0);
+   if (zeroObj) {
+       if (selected === "ALL") base_mtm = zeroObj.Total_MTM_USD;
+       else base_mtm = zeroObj.Customers[selected] || 0;
+   }
+   shockData.forEach(row => {
+       let mtm = 0;
+       if (selected === "ALL") {
+           mtm = row.Total_MTM_USD;
+       } else {
+           mtm = row.Customers[selected] || 0;
+       }
+       let degisim = mtm - base_mtm;
+       let tr = document.createElement("tr");
+       if (row.ShockVal === 0) {
+           tr.style.backgroundColor = "#1a5276";
+           tr.style.fontWeight = "bold";
+       }
+       const fmt = (v) => v.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+       let deg_str = fmt(degisim);
+       let deg_color = "";
+       if (row.ShockVal !== 0) {
+           if (degisim > 0) deg_color = "color: #00e676; font-weight: bold;";
+           else if (degisim < 0) deg_color = "color: #ff4444; font-weight: bold;";
+       }
+       tr.innerHTML = `
+<td>${row['KUR (%)']}</td>
+<td class="num-col">${fmt(mtm)}</td>
+<td class="num-col" style="${deg_color}">${degisim > 0 ? '+'+deg_str : (degisim === 0 ? '-' : deg_str)}</td>
+       `;
+       tbody.appendChild(tr);
+   });
+   // Buffer ve Manuel Kur Hesabını dropdown değiştikçe tekrar tetikle
+   calculateBuffer();
+   if (isManualActive) {
+       recalculateManualRates();
+   }
+   // 2. İŞLEM DETAY Tablosunu Güncelle
+   const islemRows = document.querySelectorAll("#islem-tbody tr");
+   islemRows.forEach(row => {
+       if (selected === "ALL" || row.dataset.musteri === selected) {
+           row.style.display = "";
+       } else {
+           row.style.display = "none";
+       }
+   });
+   // 3. BANKA BAZINDA MTM Tablosunu Güncelle
+   const bankaRows = document.querySelectorAll("#banka-tbody tr");
+   bankaRows.forEach(row => {
+       if (row.dataset.musteri === "DİP TOPLAM") return;
+       if (selected === "ALL" || row.dataset.musteri === selected) {
+           row.style.display = "";
+       } else {
+           row.style.display = "none";
+       }
+   });
+}
+function exportIslemToExcel() {
+   try {
+       const newTable = document.createElement('table');
+       const thead = document.createElement('thead');
+       const headerRow = document.createElement('tr');
+       const headers = ["REFERANS", "MÜŞTERİ", "ÇİFT", "YÖN", "VADE", "VKG", "BAZ TUTAR", "UZAK KUR", "MTM (Zayıf Döviz)", "MTM Original"];
+       headers.forEach(text => {
+           const th = document.createElement('th');
+           th.innerText = text;
+           headerRow.appendChild(th);
+       });
+       thead.appendChild(headerRow);
+       newTable.appendChild(thead);
+       const tbody = document.createElement('tbody');
+       const rows = document.querySelectorAll("#islem-tbody tr");
+       rows.forEach(row => {
+           if (row.style.display !== "none") {
+               const tr = document.createElement('tr');
+               Array.from(row.cells).forEach(cell => {
+                   const td = document.createElement('td');
+                   td.innerText = cell.innerText.trim();
+                   tr.appendChild(td);
+               });
+               tbody.appendChild(tr);
+           }
+       });
+       newTable.appendChild(tbody);
+       const ws = XLSX.utils.table_to_sheet(newTable, {raw: true});
+       for (let key in ws) {
+           if (key[0] === '!') continue;
+           let cell = ws[key];
+           if (cell.t === 's') {
+               let textVal = cell.v.trim();
+               if (textVal === '-') {
+                   cell.t = 'n'; cell.v = 0; cell.z = '#,##0.00';
+               }
+               else {
+                   let cleanNum = textVal.replace(/,/g, '');
+                   if (cleanNum !== '' && !isNaN(Number(cleanNum)) && !isNaN(parseFloat(cleanNum))) {
+                       cell.t = 'n'; cell.v = parseFloat(cleanNum); cell.z = '#,##0.00';
+                   }
+               }
+           }
+       }
+       const wb = XLSX.utils.book_new();
+       XLSX.utils.book_append_sheet(wb, ws, "İşlem Detay");
+       XLSX.writeFile(wb, 'Teminat_Islem_Detay.xlsx');
+   } catch (err) {
+       console.error("Excel çıktısı hata:", err);
+   }
+}
+function sortTable(tableId, n, isNumeric) {
+   let table = document.getElementById(tableId);
+   let rows = Array.from(table.rows).slice(1);
+   let dir = table.dataset.dir === "asc" ? "desc" : "asc";
+   table.dataset.dir = dir;
+   rows.sort((a, b) => {
+       if(a.dataset.musteri === "DİP TOPLAM") return 1;
+       if(b.dataset.musteri === "DİP TOPLAM") return -1;
+       let valA = a.cells[n].innerText.trim();
+       let valB = b.cells[n].innerText.trim();
+       if (isNumeric) {
+           valA = parseFloat(valA.replace(/,/g, '').replace(/%/g, '')) || 0;
+           valB = parseFloat(valB.replace(/,/g, '').replace(/%/g, '')) || 0;
+           return dir === "asc" ? valA - valB : valB - valA;
+       } else {
+           return dir === "asc" ? valA.localeCompare(valB) : valB.localeCompare(valA);
+       }
+   });
+   let tbody = table.querySelector("tbody");
+   rows.forEach(r => tbody.appendChild(r));
+}
+document.addEventListener("DOMContentLoaded", function() {
+   updateFilter();
+});
+</script>
+{% endblock %}
+<!-- EOF templates/teminat_projeksiyon.html -->

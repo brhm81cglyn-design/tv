@@ -1,0 +1,586 @@
+<!-- templates/swap_performans.html -->
+{% extends "base.html" %} 
+{% block title %}BOA Dashboard - Swap Performans{% endblock %} 
+{% block content %} 
+<!-- ECharts Kütüphanesi -->
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+<style>
+    .performans-layout {
+        display: flex;
+        height: calc(100vh - 60px);
+        overflow: hidden;
+        background: #1a1a1a;
+        color: #fff;
+    }
+    .filter-sidebar {
+        width: 240px; padding: 10px; background: #222; border-right: 1px solid #444; overflow-y: auto; flex-shrink: 0;
+    }
+    .top10-sidebar {
+        width: 320px; padding: 10px; background: #252525; border-right: 1px solid #444; overflow-y: auto; flex-shrink: 0;
+    }
+    .chart-area {
+        flex: 1; padding: 15px; display: flex; flex-direction: column; position: relative;
+    }
+    .top10-title {
+        font-size: 12px; font-weight: bold; color: #f1c40f; text-align: center; margin-bottom: 5px; margin-top: 15px; border-bottom: 1px solid #555; padding-bottom: 3px;
+    }
+    .top10-title:first-child { margin-top: 0; }
+    .top10-table {
+        width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 15px;
+    }
+    .top10-table th, .top10-table td {
+        border: 1px solid #444; padding: 4px; text-align: right;
+    }
+    .top10-table th { background: #333; color: #fff; text-align: center; }
+    .top10-table td.left-align { text-align: left; }
+
+    .calc-select {
+        width: 100%; padding: 4px; background: #333; color: white; border: 1px solid #555; border-radius: 4px; margin-bottom: 15px; font-size: 12px;
+    }
+    .btn-apply { background-color: #2980b9; color: white; border: none; padding: 8px 10px; width: 100%; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 4px; text-align: center; margin-bottom: 5px; }
+    .btn-apply:hover { background-color: #1c5980; }
+
+    .btn-clear { background-color: #c0392b; color: white; border: none; padding: 8px 10px; width: 100%; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 4px; text-align: center; margin-bottom: 15px; }
+    .btn-clear:hover { background-color: #962d22; }
+
+    #perfChart {
+        width: 100%; height: 100%; background: #1e1e1e; border: 1px solid #444; border-radius: 4px;
+    }
+    .filter-label-header {
+        display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: bold; color: #ccc; margin-bottom: 5px;
+    }
+    .filter-action-links a {
+        color: #f1c40f; text-decoration: none; font-weight: normal; font-size: 10px;
+    }
+    .filter-action-links a:hover { text-decoration: underline; }
+    .dropdown-toggle-btn { margin-bottom: 5px !important; text-align: left; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+    .dropdown-container { display: none; border: 1px solid #444; max-height: 150px; overflow-y: auto; background: #2a2a2a; padding: 5px; margin-bottom: 15px; border-radius: 4px; }
+</style>
+
+<div class="performans-layout"> 
+    <!-- 1. FİLTRELEME ALANI -->
+    <div class="filter-sidebar"> 
+        <div class="box-title" style="font-size: 11px; margin-bottom: 15px; border-bottom: 1px solid #555;">FİLTRELER</div> 
+
+        <!-- AKSİYON BUTONLARI -->
+        <button class="btn-apply" onclick="applyFilters()">FİLTREYİ UYGULA</button>
+        <button class="btn-clear" onclick="clearAllFilters()">TÜM FİLTRELERİ TEMİZLE</button>
+
+        <div class="filter-block">
+            <div class="filter-label">Hesaplama Tipi (Grafik)</div>
+            <select id="calcType" class="calc-select">
+                <option value="SUM">Toplam</option>
+                <option value="MAX">Max</option>
+                <option value="MIN">Min</option>
+                <option value="AVG">Ortalama (Average)</option>
+            </select>
+        </div>
+
+        <div class="filter-block">
+            <div class="filter-label">Zaman Periyodu (X Ekseni)</div>
+            <select id="timeGroupBy" class="calc-select">
+                <option value="DAY">Günlük</option>
+                <option value="MONTH">Aylık</option>
+                <option value="YEAR">Yıllık</option>
+            </select>
+        </div>
+
+        <div class="filter-block"> 
+            <div class="filter-label">Tarih (Grafik Sınırları & Top 10)</div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-tarih-start" placeholder="Başlangıç"> 
+                <button class="date-btn" onclick="openCalendar('filter-tarih-start', event)">📅</button> 
+                <button class="clear-btn" onclick="document.getElementById('filter-tarih-start').value='';">X</button> 
+            </div> 
+            <div class="filter-input-row"> 
+                <input type="text" id="filter-tarih-end" placeholder="Bitiş"> 
+                <button class="date-btn" onclick="openCalendar('filter-tarih-end', event)">📅</button> 
+                <button class="clear-btn" onclick="document.getElementById('filter-tarih-end').value='';">X</button> 
+            </div> 
+        </div> 
+
+        <!-- MÜŞTERİ -->
+        <div class="filter-block">
+            <div class="filter-label-header">
+                <span>MÜŞTERİ</span>
+                <span class="filter-action-links">
+                    <a href="#" onclick="checkAll('dd-musteri', true); return false;">Tümü</a> | 
+                    <a href="#" onclick="checkAll('dd-musteri', false); return false;">Temizle</a>
+                </span>
+            </div>
+            <button type="button" class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-musteri-container')">
+                <span>Seçim Yapınız</span> <span style="font-size:9px;">▼</span>
+            </button>
+            <div id="dd-musteri-container" class="dropdown-container">
+                <div id="dd-musteri" class="multi-filter-dropdown"></div>
+            </div>
+        </div>
+
+        <!-- LOKASYON -->
+        <div class="filter-block">
+            <div class="filter-label-header">
+                <span>LOKASYON</span>
+                <span class="filter-action-links">
+                    <a href="#" onclick="checkAll('dd-lokasyon', true); return false;">Tümü</a> | 
+                    <a href="#" onclick="checkAll('dd-lokasyon', false); return false;">Temizle</a>
+                </span>
+            </div>
+            <button type="button" class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-lokasyon-container')">
+                <span>Seçim Yapınız</span> <span style="font-size:9px;">▼</span>
+            </button>
+            <div id="dd-lokasyon-container" class="dropdown-container">
+                <div id="dd-lokasyon" class="multi-filter-dropdown"></div>
+            </div>
+        </div>
+
+        <!-- FX-PM -->
+        <div class="filter-block">
+            <div class="filter-label-header">
+                <span>FX-PM</span>
+                <span class="filter-action-links">
+                    <a href="#" onclick="checkAll('dd-fxpm', true); return false;">Tümü</a> | 
+                    <a href="#" onclick="checkAll('dd-fxpm', false); return false;">Temizle</a>
+                </span>
+            </div>
+            <button type="button" class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-fxpm-container')">
+                <span>Seçim Yapınız</span> <span style="font-size:9px;">▼</span>
+            </button>
+            <div id="dd-fxpm-container" class="dropdown-container">
+                <div id="dd-fxpm" class="multi-filter-dropdown"></div>
+            </div>
+        </div>
+
+        <!-- ÇİFT -->
+        <div class="filter-block">
+            <div class="filter-label-header">
+                <span>ÇİFT</span>
+                <span class="filter-action-links">
+                    <a href="#" onclick="checkAll('dd-cift', true); return false;">Tümü</a> | 
+                    <a href="#" onclick="checkAll('dd-cift', false); return false;">Temizle</a>
+                </span>
+            </div>
+            <button type="button" class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-cift-container')">
+                <span>Seçim Yapınız</span> <span style="font-size:9px;">▼</span>
+            </button>
+            <div id="dd-cift-container" class="dropdown-container">
+                <div id="dd-cift" class="multi-filter-dropdown"></div>
+            </div>
+        </div>
+
+        <!-- YÖN -->
+        <div class="filter-block">
+            <div class="filter-label-header">
+                <span>YÖN</span>
+                <span class="filter-action-links">
+                    <a href="#" onclick="checkAll('dd-yon', true); return false;">Tümü</a> | 
+                    <a href="#" onclick="checkAll('dd-yon', false); return false;">Temizle</a>
+                </span>
+            </div>
+            <button type="button" class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-yon-container')">
+                <span>Seçim Yapınız</span> <span style="font-size:9px;">▼</span>
+            </button>
+            <div id="dd-yon-container" class="dropdown-container">
+                <div id="dd-yon" class="multi-filter-dropdown"></div>
+            </div>
+        </div>
+
+        <!-- GÜN -->
+        <div class="filter-block">
+            <div class="filter-label-header">
+                <span>GÜN</span>
+                <span class="filter-action-links">
+                    <a href="#" onclick="checkAll('dd-gun', true); return false;">Tümü</a> | 
+                    <a href="#" onclick="checkAll('dd-gun', false); return false;">Temizle</a>
+                </span>
+            </div>
+            <!-- Min/Max Girdi Alanı -->
+            <div style="display:flex; gap:5px; margin-bottom:5px;">
+                <input type="number" id="gun-min" placeholder="Min" class="calc-select" style="margin-bottom:0; flex:1;">
+                <input type="number" id="gun-max" placeholder="Max" class="calc-select" style="margin-bottom:0; flex:1;">
+            </div>
+            <button type="button" class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-gun-container')">
+                <span>Spesifik Gün Seç</span> <span style="font-size:9px;">▼</span>
+            </button>
+            <div id="dd-gun-container" class="dropdown-container">
+                <div id="dd-gun" class="multi-filter-dropdown"></div>
+            </div>
+        </div>
+    </div> 
+
+    <!-- 2. TOP 10 ALANI -->
+    <div class="top10-sidebar">
+        <div class="top10-title">TOP 10 USD HACİM (En Yüksek)</div>
+        <table class="top10-table">
+            <thead>
+                <tr><th style="width: 60%">MÜŞTERİ</th><th style="width: 40%">USD HACİM</th></tr>
+            </thead>
+            <tbody id="tbody-top10-hacim"></tbody>
+        </table>
+
+        <div class="top10-title">TOP 10 ORAN (En Düşük Ağırlıklı Ort.)</div>
+        <table class="top10-table">
+            <thead>
+                <tr><th style="width: 60%">MÜŞTERİ</th><th style="width: 40%">ORAN</th></tr>
+            </thead>
+            <tbody id="tbody-top10-oran"></tbody>
+        </table>
+    </div>
+
+    <!-- 3. GRAFİK ALANI -->
+    <div class="chart-area">
+        <div id="perfChart"></div>
+    </div>
+</div> 
+
+<!-- Takvim Modalı (Değişmez Yapı) -->
+<div id="calendarModal" style="display: none; position: absolute; background: #2d2d2d; border: 2px solid #f1c40f; padding: 10px; z-index: 2000; width: 230px; box-shadow: 0 0 20px #000; border-radius: 4px;"> 
+    <span id="calCloseBtn" style="position: absolute; top: 4px; right: 12px; color: #fff; font-size: 22px; cursor: pointer; font-weight: bold; line-height: 1;" onclick="document.getElementById('calendarModal').style.display='none'">&times;</span>
+    <div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;"> 
+        <select id="yearSelect" class="year-selector" onchange="changeMonth(0)" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 80%; font-size: 12px;"></select> 
+        <div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;"> 
+            <button type="button" onclick="changeMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button> 
+            <div id="calendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div> 
+            <button type="button" onclick="changeMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button> 
+        </div> 
+    </div> 
+    <div class="calendar-grid" id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div> 
+    <button class="today-bottom-btn" type="button" onclick="setToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button> 
+</div> 
+
+<script> 
+const rawData = {{ data | tojson | safe }}; 
+let myChart = null;
+
+function parseCustomDate(str) { 
+    if(!str) return null; let clean = str.trim(); 
+    let p = clean.split(/[\/\.\-]/); 
+    if(p.length === 3) {
+        if (p[0].length === 4) return new Date(p[0], p[1]-1, p[2]);
+        return new Date(p[2], p[1]-1, p[0]); 
+    }
+    return null; 
+} 
+
+function formatNumberTR(val, maxDec = 2) {
+    if (isNaN(val)) return "0";
+    return Number(val).toLocaleString('tr-TR', {minimumFractionDigits: maxDec, maximumFractionDigits: maxDec});
+}
+
+function checkAll(id, state) {
+    document.querySelectorAll(`#${id} input[type="checkbox"]`).forEach(cb => cb.checked = state);
+}
+
+function toggleFilterDropdown(id) {
+    let el = document.getElementById(id);
+    el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';
+}
+
+function clearAllFilters() {
+    // 1. Girdi Alanlarını Temizle
+    document.getElementById('filter-tarih-start').value = '';
+    document.getElementById('filter-tarih-end').value = '';
+    document.getElementById('gun-min').value = '';
+    document.getElementById('gun-max').value = '';
+    document.getElementById('calcType').value = 'SUM';
+    document.getElementById('timeGroupBy').value = 'DAY';
+
+    // 2. Varsayılan Tarihi Ayarla (180 Gün Öncesi)
+    let d180 = new Date();
+    d180.setDate(d180.getDate() - 180);
+    document.getElementById('filter-tarih-start').value = d180.getFullYear() + "-" + String(d180.getMonth()+1).padStart(2, '0') + "-" + String(d180.getDate()).padStart(2, '0');
+
+    // 3. Tüm Checkbox'ları Seçili Hale Getir
+    document.querySelectorAll('.filter-sidebar input[type="checkbox"]').forEach(cb => cb.checked = true);
+
+    // 4. Sadece LOKASYON = AVRUPA Seçili Kalsın
+    document.querySelectorAll('#dd-lokasyon input[type="checkbox"]').forEach(cb => {
+        if (cb.value !== 'AVRUPA') cb.checked = false;
+    });
+
+    // Açık kalmış dropdown pencerelerini kapat
+    document.querySelectorAll('.dropdown-container').forEach(el => el.style.display = 'none');
+
+    // Temizlenmiş halini uygula
+    applyFilters();
+}
+
+document.addEventListener("DOMContentLoaded", function() { 
+    // ECharts Init
+    myChart = echarts.init(document.getElementById('perfChart'), 'dark');
+
+    // Takvim entegrasyonu (dashboard.js uyumluluğu)
+    if (typeof onFieldChange === 'function') { 
+        const originalOnFieldChange = onFieldChange; 
+        onFieldChange = function(id) { 
+            originalOnFieldChange(id); 
+        }; 
+    } 
+    document.querySelectorAll('.date-btn').forEach(btn => { 
+        btn.addEventListener('click', function() { 
+            const yearSelect = document.getElementById('yearSelect'); 
+            if (yearSelect) { 
+                const currentYear = new Date().getFullYear(); 
+                if (yearSelect.options.length === 0 || parseInt(yearSelect.options[0].value) > currentYear - 2) { 
+                    let selectedVal = yearSelect.value; yearSelect.innerHTML = ''; 
+                    for (let i = currentYear - 5; i <= currentYear + 5; i++) { 
+                        let opt = document.createElement('option'); opt.value = i; opt.innerText = i; 
+                        if (i == selectedVal) opt.selected = true; 
+                        yearSelect.appendChild(opt); 
+                    } 
+                    if(!selectedVal) yearSelect.value = currentYear; 
+                } 
+            } 
+        }); 
+    }); 
+
+    // Dropdownları doldurma
+    const sets = {
+        'dd-musteri': new Set(),
+        'dd-lokasyon': new Set(),
+        'dd-fxpm': new Set(),
+        'dd-cift': new Set(),
+        'dd-yon': new Set(),
+        'dd-gun': new Set()
+    };
+
+    rawData.forEach(row => {
+        let m = row['MÜŞTERİ'] || 'BİLİNMEYEN'; sets['dd-musteri'].add(m);
+        let lok = row['LOKASYON'] || 'BİLİNMEYEN'; sets['dd-lokasyon'].add(lok);
+        let fx = row['FXPM'] || 'BİLİNMEYEN'; sets['dd-fxpm'].add(fx);
+        let c = row['ÇİFT'] || 'BİLİNMEYEN'; sets['dd-cift'].add(c);
+        let y = row['YÖN'] || 'BİLİNMEYEN'; sets['dd-yon'].add(y);
+        let g = row['GÜN'] !== undefined && row['GÜN'] !== null ? String(row['GÜN']) : '0'; sets['dd-gun'].add(g);
+    });
+
+    for (const [id, uniqSet] of Object.entries(sets)) {
+        let el = document.getElementById(id);
+        let html = '';
+
+        // GÜN için küçükten büyüğe sayısal sıralama, diğerleri alfabetik
+        let arr = Array.from(uniqSet);
+        if (id === 'dd-gun') {
+            arr.sort((a,b) => Number(a) - Number(b));
+        } else {
+            arr.sort();
+        }
+
+        arr.forEach(val => { 
+            let isChecked = true;
+            if (id === 'dd-lokasyon' && val !== 'AVRUPA') isChecked = false; // Başlangıç varsayılanı (Avrupa)
+            let checkAttr = isChecked ? 'checked' : '';
+            html += `<label style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${val}" ${checkAttr} style="margin-right:6px;"> ${val}</label>`; 
+        }); 
+        el.innerHTML = html;
+    }
+
+    // Ekran Yeniden Boyutlandırıldığında Grafiği Uydur
+    window.addEventListener('resize', function() { if(myChart) myChart.resize(); });
+
+    // Varsayılan Tarihi Ayarla (180 Gün Öncesi)
+    let d180 = new Date();
+    d180.setDate(d180.getDate() - 180);
+    document.getElementById('filter-tarih-start').value = d180.getFullYear() + "-" + String(d180.getMonth()+1).padStart(2, '0') + "-" + String(d180.getDate()).padStart(2, '0');
+
+    // İlk Yükleme Filtrelemesi
+    applyFilters(); 
+}); 
+
+function applyFilters() { 
+    // 1. Seçilen Filtreleri Oku
+    const tStart = parseCustomDate(document.getElementById('filter-tarih-start').value); 
+    const tEnd = parseCustomDate(document.getElementById('filter-tarih-end').value); 
+
+    const getChecked = (id) => Array.from(document.querySelectorAll(`#${id} input:checked`)).map(cb => cb.value);
+    const selMusteri = getChecked('dd-musteri');
+    const selLokasyon = getChecked('dd-lokasyon');
+    const selFxpm = getChecked('dd-fxpm');
+    const selCift = getChecked('dd-cift');
+    const selYon = getChecked('dd-yon');
+    const selGun = getChecked('dd-gun');
+
+    const gunMin = document.getElementById('gun-min').value;
+    const gunMax = document.getElementById('gun-max').value;
+
+    const calcType = document.getElementById('calcType').value;
+    const timeGroupBy = document.getElementById('timeGroupBy').value;
+
+    // 2. Veriyi Filtrele
+    let filtered = rawData.filter(r => {
+        let m = r['MÜŞTERİ'] || 'BİLİNMEYEN';
+        if (!selMusteri.includes(m)) return false;
+
+        let lok = r['LOKASYON'] || 'BİLİNMEYEN';
+        if (!selLokasyon.includes(lok)) return false;
+
+        let fx = r['FXPM'] || 'BİLİNMEYEN';
+        if (!selFxpm.includes(fx)) return false;
+
+        let c = r['ÇİFT'] || 'BİLİNMEYEN';
+        if (!selCift.includes(c)) return false;
+
+        let y = r['YÖN'] || 'BİLİNMEYEN';
+        if (!selYon.includes(y)) return false;
+
+        let gNum = Number(r['GÜN'] || 0);
+        let gStr = String(r['GÜN'] || 0);
+
+        // Min/Max Gün kontrolleri (Alternatif ve kombine kullanım)
+        if (gunMin !== "" && gNum < Number(gunMin)) return false;
+        if (gunMax !== "" && gNum > Number(gunMax)) return false;
+        if (!selGun.includes(gStr)) return false;
+
+        // Tarih Sınırları 
+        let d = parseCustomDate(r['Tarih']);
+        if (d) {
+            if (tStart && d < tStart) return false;
+            if (tEnd && d > tEnd) return false;
+        } else {
+            if (tStart || tEnd) return false;
+        }
+
+        return true;
+    });
+
+    // 3. Tabloları Güncelle
+    updateTop10(filtered);
+
+    // 4. Grafiği Güncelle
+    updateChart(filtered, calcType, timeGroupBy, tStart, tEnd);
+} 
+
+function updateTop10(filtered) {
+    // Aynı referansa sahip (aynı işlemi ifade eden) günleri eleyip eşsiz işlemleri bulmak için
+    let uniqueDeals = {};
+    filtered.forEach(r => {
+        let ref = (r['REFERANS'] && r['REFERANS'].toString().trim() !== '') ? r['REFERANS'] : ('NO_REF_' + Math.random());
+        if (!uniqueDeals[ref]) {
+            uniqueDeals[ref] = r;
+        }
+    });
+
+    let mStats = {};
+    Object.values(uniqueDeals).forEach(r => {
+        let m = r['MÜŞTERİ'] || 'BİLİNMEYEN';
+        if(!mStats[m]) mStats[m] = { hacim: 0, w_oran_sum: 0 };
+        let h = Number(r['USD HACİM']) || 0;
+        let o = Number(r['ORAN']) || 0;
+        mStats[m].hacim += h;
+        mStats[m].w_oran_sum += (h * o);
+    });
+
+    let arr = Object.keys(mStats).map(k => {
+        let h = mStats[k].hacim;
+        let w_oran = h > 0 ? (mStats[k].w_oran_sum / h) : 0;
+        return { musteri: k, hacim: h, oran: w_oran };
+    });
+
+    // TOP 10 HACİM (En Yüksek 10)
+    let topHacim = [...arr].sort((a,b) => b.hacim - a.hacim).slice(0, 10);
+    let htmlHacim = "";
+    topHacim.forEach(x => {
+        htmlHacim += `<tr><td class="left-align" title="${x.musteri}">${x.musteri.substring(0,25)}</td><td>${formatNumberTR(x.hacim, 0)}</td></tr>`;
+    });
+    document.getElementById('tbody-top10-hacim').innerHTML = htmlHacim;
+
+    // TOP 10 ORAN (En Düşük 10, hacmi sıfır olmayanlar arası)
+    let topOran = [...arr].filter(x => x.hacim > 0).sort((a,b) => a.oran - b.oran).slice(0, 10);
+    let htmlOran = "";
+    topOran.forEach(x => {
+        htmlOran += `<tr><td class="left-align" title="${x.musteri}">${x.musteri.substring(0,25)}</td><td>${formatNumberTR(x.oran, 2)}%</td></tr>`;
+    });
+    document.getElementById('tbody-top10-oran').innerHTML = htmlOran;
+}
+
+function updateChart(filtered, calcType, timeGroupBy, tStart, tEnd) {
+    // Grafikte zaman serisi devam edecek (Tarih ve günlük toplamlar için eşsizleştirme yapılmaz, açık stok görünümü).
+    let seriesMap = {};
+
+    filtered.forEach(r => {
+        let m = r['MÜŞTERİ'] || 'BİLİNMEYEN';
+        let rawDt = r['Tarih']; // YYYY-MM-DD formatında string
+        if(!rawDt) return;
+
+        let dt = rawDt; 
+        if (timeGroupBy === 'MONTH') {
+            dt = rawDt.substring(0, 7) + '-01'; // YYYY-MM-01
+        } else if (timeGroupBy === 'YEAR') {
+            dt = rawDt.substring(0, 4) + '-01-01'; // YYYY-01-01
+        }
+
+        let val = Number(r['USD HACİM']) || 0;
+
+        if(!seriesMap[m]) seriesMap[m] = {};
+        if(!seriesMap[m][dt]) seriesMap[m][dt] = [];
+        seriesMap[m][dt].push(val);
+    });
+
+    let echartsSeries = [];
+    Object.keys(seriesMap).forEach(musteri => {
+        let dataPoints = [];
+        Object.keys(seriesMap[musteri]).forEach(dt => {
+            let arr = seriesMap[musteri][dt];
+            let res = 0;
+            if(calcType === 'SUM') res = arr.reduce((a,b)=>a+b, 0);
+            else if (calcType === 'MAX') res = Math.max(...arr);
+            else if (calcType === 'MIN') res = Math.min(...arr);
+            else if (calcType === 'AVG') res = arr.reduce((a,b)=>a+b, 0) / arr.length;
+
+            dataPoints.push([dt, res]); // [Tarih, Değer]
+        });
+
+        // Tarihe göre sırala
+        dataPoints.sort((a,b) => new Date(a[0]) - new Date(b[0]));
+
+        echartsSeries.push({
+            name: musteri,
+            type: 'line',
+            smooth: true,
+            showSymbol: false, 
+            symbolSize: 6,
+            data: dataPoints
+        });
+    });
+
+    let xAxisConfig = {
+        type: 'time',
+        splitLine: { show: false },
+        axisLine: { lineStyle: { color: '#888' } }
+    };
+
+    if (tStart) xAxisConfig.min = tStart.getTime();
+    if (tEnd) xAxisConfig.max = tEnd.getTime();
+
+    let option = {
+        backgroundColor: '#1e1e1e',
+        tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'cross' },
+            valueFormatter: (value) => formatNumberTR(value, 0)
+        },
+        legend: {
+            type: 'scroll',
+            top: 10,
+            textStyle: { color: '#ccc' }
+        },
+        grid: {
+            left: '3%', right: '4%', bottom: '15%', containLabel: true
+        },
+        xAxis: xAxisConfig,
+        yAxis: {
+            type: 'value',
+            splitLine: { lineStyle: { color: '#333' } },
+            axisLabel: { formatter: (value) => formatNumberTR(value, 0) }
+        },
+        dataZoom: [
+            { type: 'inside', start: 0, end: 100 },
+            { type: 'slider', start: 0, end: 100, textStyle: { color: '#fff' }, borderColor: '#555' }
+        ],
+        series: echartsSeries
+    };
+
+    myChart.setOption(option, true);
+}
+</script> 
+{% endblock %}
+<!-- EOF templates/swap_performans.html -->
