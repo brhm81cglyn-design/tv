@@ -1,0 +1,255 @@
+<!-- templates/kartlar.html -->
+{% extends "base.html" %}
+{% block title %}BOA Dashboard - Kartlar{% endblock %}
+{% block content %}
+
+<div id="cardsLoadingOverlay" class="pc-loading-overlay">
+    <div class="pc-loading-box">
+        <div class="pc-spinner"></div>
+        <div style="color:#f1c40f; font-weight:bold; font-size:12px;">Kartlar güncel veriden hesaplanıyor...</div>
+    </div>
+</div>
+
+<div class="pc-page-wrapper">
+    <div id="pivotCardsGrid" class="pc-cards-grid"></div>
+</div>
+
+<!-- Kart Bilgi (i) Hover Tooltip -->
+<div id="pcNoteTooltip" class="pc-note-tooltip"></div>
+
+<script>
+let serverCards = {{ cards | tojson | safe }};
+const serverDatasets = {{ datasets | tojson | safe }};
+const serverOrder = {{ card_order | tojson | safe }};
+let draggedCardId = null;
+
+function getEffectiveCardList() {
+    let cardsMap = {};
+    serverCards.forEach(c => { if (c && c.id) cardsMap[c.id] = c; });
+
+    let orderList = Array.isArray(serverOrder) ? [...serverOrder] : [];
+    try {
+        const localStr = localStorage.getItem('pivot_cards_order');
+        if (localStr) {
+            const localArr = JSON.parse(localStr);
+            if (Array.isArray(localArr) && localArr.length > 0 && orderList.length === 0) {
+                orderList = localArr;
+            } else if (Array.isArray(localArr) && localArr.length > 0) {
+                const localTs = Number(localStorage.getItem('pivot_cards_order_ts') || 0);
+                const serverTs = Number(window._serverOrderTs || 0);
+                if (localTs > serverTs) {
+                    orderList = localArr;
+                }
+            }
+        }
+    } catch (e) {}
+
+    let ordered = [];
+    let seen = new Set();
+    orderList.forEach(id => {
+        if (cardsMap[id] && !seen.has(id)) {
+            ordered.push(cardsMap[id]);
+            seen.add(id);
+        }
+    });
+    serverCards.forEach(c => {
+        if (c && c.id && !seen.has(c.id)) {
+            ordered.push(c);
+            seen.add(c.id);
+        }
+    });
+    return ordered;
+}
+
+function showCardNoteTooltip(noteText, el) {
+    const tip = document.getElementById('pcNoteTooltip');
+    if (!tip || !noteText) return;
+    tip.textContent = noteText;
+    tip.style.display = 'block';
+    const rect = el.getBoundingClientRect();
+    const tipW = tip.offsetWidth || 240;
+    const tipH = tip.offsetHeight || 60;
+    let left = rect.right + 8;
+    if (left + tipW > window.innerWidth - 10) {
+        left = Math.max(10, rect.left - tipW - 8);
+    }
+    let top = rect.top;
+    if (top + tipH > window.innerHeight - 10) {
+        top = Math.max(10, window.innerHeight - tipH - 10);
+    }
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+}
+
+function hideCardNoteTooltip() {
+    const tip = document.getElementById('pcNoteTooltip');
+    if (tip) tip.style.display = 'none';
+}
+
+function renderAllCards() {
+    const grid = document.getElementById('pivotCardsGrid');
+    if (!grid) return;
+
+    const cards = getEffectiveCardList();
+    grid.innerHTML = '';
+
+    if (cards.length === 0) {
+        grid.innerHTML = `
+            <div class="pc-empty-state">
+                <div style="font-size:14px; color:#f1c40f; font-weight:bold; margin-bottom:6px;">Henüz kayıtlı pivot kartı bulunmuyor</div>
+                <div style="font-size:11px; color:#aaa;">Herhangi bir listeleme sayfasında Pivot Sihirbazı'nı açıp tablonuzu oluşturduktan sonra üst menüdeki <b>Kart Ekle</b> butonunu kullanarak buraya flash kart ekleyebilirsiniz.</div>
+            </div>
+        `;
+        return;
+    }
+
+    const gearSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
+
+    cards.forEach(card => {
+        const el = document.createElement('div');
+        el.className = 'pc-card';
+        el.draggable = true;
+        el.dataset.cardId = card.id;
+
+        const dataset = serverDatasets[card.source] || [];
+        let bodyHtml = '';
+        if (typeof PivotWizard !== 'undefined' && typeof PivotWizard.renderCardContentHTML === 'function') {
+            bodyHtml = PivotWizard.renderCardContentHTML(dataset, card, false);
+        } else {
+            bodyHtml = '<div style="color:#ff5252; padding:12px;">Pivot motoru yüklenemedi.</div>';
+        }
+
+        const hasNote = card.note && String(card.note).trim() !== '';
+        const infoBtnHtml = hasNote
+            ? `<span class="pc-card-info-btn" data-note="">i</span>`
+            : '';
+
+        el.innerHTML = `
+            <div class="pc-card-header">
+                <span class="pc-card-title" title="${PivotWizard.escapeHtml(card.title || 'Adsız Kart')}">${PivotWizard.escapeHtml(card.title || 'Adsız Kart')}</span>
+                ${infoBtnHtml}
+            </div>
+            <div class="pc-card-body">
+                ${bodyHtml}
+            </div>
+            <div class="pc-card-footer">
+                <button type="button" class="pc-card-edit-btn" title="Kartı Düzenle">${gearSvg}</button>
+                <button type="button" class="pc-card-delete-btn" title="Kartı Sil">✖</button>
+            </div>
+        `;
+
+        if (hasNote) {
+            const infoBtn = el.querySelector('.pc-card-info-btn');
+            infoBtn.addEventListener('mouseenter', () => showCardNoteTooltip(card.note, infoBtn));
+            infoBtn.addEventListener('mouseleave', hideCardNoteTooltip);
+        }
+
+        el.querySelector('.pc-card-edit-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            hideCardNoteTooltip();
+            const ds = serverDatasets[card.source] || [];
+            if (!ds || ds.length === 0) {
+                alert("Bu kartın veri kaynağı (" + (card.source || '') + ") boş olduğu için düzenlenemiyor.");
+                return;
+            }
+            PivotWizard.openForCardEdit(card, ds, (updatedCard) => {
+                const idx = serverCards.findIndex(c => c.id === updatedCard.id);
+                if (idx >= 0) serverCards[idx] = updatedCard;
+                else serverCards.push(updatedCard);
+                renderAllCards();
+            });
+        });
+
+        el.querySelector('.pc-card-delete-btn').addEventListener('click', async (e) => {
+            e.stopPropagation();
+            hideCardNoteTooltip();
+            if (!confirm(`"${card.title || card.id}" kartını silmek istediğinize emin misiniz?`)) return;
+            const res = await PivotWizard.deleteCardFromServer(card);
+            if (res.ok) {
+                serverCards = serverCards.filter(c => c.id !== card.id);
+                renderAllCards();
+            }
+        });
+
+        // Sürükle-Bırak Sıralama
+        el.addEventListener('dragstart', (e) => {
+            if (e.target.closest('button') || e.target.closest('input')) {
+                e.preventDefault();
+                return;
+            }
+            draggedCardId = card.id;
+            hideCardNoteTooltip();
+            el.classList.add('pc-dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', card.id);
+        });
+
+        el.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (draggedCardId && draggedCardId !== card.id) {
+                el.classList.add('pc-drag-over');
+            }
+        });
+
+        el.addEventListener('dragleave', () => {
+            el.classList.remove('pc-drag-over');
+        });
+
+        el.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            el.classList.remove('pc-drag-over');
+            if (!draggedCardId || draggedCardId === card.id) return;
+
+            const currentOrder = getEffectiveCardList().map(c => c.id);
+            const fromIdx = currentOrder.indexOf(draggedCardId);
+            const toIdx = currentOrder.indexOf(card.id);
+            if (fromIdx === -1 || toIdx === -1) return;
+
+            currentOrder.splice(fromIdx, 1);
+            currentOrder.splice(toIdx, 0, draggedCardId);
+            draggedCardId = null;
+
+            // Önce yerel state'i güncelle ve ekrana bas
+            const byId = {};
+            serverCards.forEach(c => { byId[c.id] = c; });
+            serverCards = currentOrder.map(id => byId[id]).filter(Boolean);
+            serverOrder.length = 0;
+            currentOrder.forEach(id => serverOrder.push(id));
+
+            try {
+                localStorage.setItem('pivot_cards_order', JSON.stringify(currentOrder));
+                localStorage.setItem('pivot_cards_order_ts', String(Date.now()));
+            } catch (ex) {}
+
+            renderAllCards();
+
+            // Sunucuya kaydetmeyi dene (erişilemezse localStorage zaten aktif)
+            if (typeof PivotWizard !== 'undefined' && typeof PivotWizard.saveCardOrderToServer === 'function') {
+                await PivotWizard.saveCardOrderToServer(currentOrder);
+            }
+        });
+
+        el.addEventListener('dragend', () => {
+            draggedCardId = null;
+            el.classList.remove('pc-dragging');
+            document.querySelectorAll('.pc-card').forEach(c => c.classList.remove('pc-drag-over'));
+        });
+
+        grid.appendChild(el);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    setTimeout(() => {
+        try {
+            renderAllCards();
+        } finally {
+            const overlay = document.getElementById('cardsLoadingOverlay');
+            if (overlay) overlay.style.display = 'none';
+        }
+    }, 30);
+});
+</script>
+{% endblock %}
+<!-- EOF templates/kartlar.html -->
