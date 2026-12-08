@@ -1,0 +1,1144 @@
+<!-- templates/swap_detay.html -->
+{% extends "base.html" %}
+{% block title %}BOA Dashboard - Swap Detay{% endblock %}
+{% block content %}
+<!-- ECharts Kütüphanesi -->
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  .performans-layout {
+      display: flex;
+      height: calc(100vh - 60px);
+      overflow: hidden;
+      background: #1a1a1a;
+      color: #fff;
+  }
+  .filter-sidebar {
+      width: 250px;
+      padding: 10px;
+      background: #222;
+      border-right: 1px solid #444;
+      overflow-y: auto;
+      flex-shrink: 0;
+  }
+  .chart-area {
+      flex: 1;
+      padding: 12px 15px 15px 15px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      min-width: 0;
+  }
+  .chart-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      color: #ccc;
+  }
+  .dir-legend-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+  }
+  .dir-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+  }
+  .dir-swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 2px;
+      display: inline-block;
+  }
+  .chart-notice-badge {
+      font-size: 10px;
+      color: #f1c40f;
+      background: rgba(241, 196, 15, 0.12);
+      border: 1px solid rgba(241, 196, 15, 0.45);
+      padding: 2px 7px;
+      border-radius: 3px;
+  }
+  .calc-select {
+      width: 100%;
+      padding: 4px;
+      background: #333;
+      color: white;
+      border: 1px solid #555;
+      border-radius: 4px;
+      margin-bottom: 12px;
+      font-size: 12px;
+  }
+  .btn-apply {
+      background-color: #2980b9;
+      color: white;
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 4px;
+      text-align: center;
+      margin-bottom: 5px;
+  }
+  .btn-apply:hover { background-color: #1c5980; }
+  .btn-clear {
+      background-color: #c0392b;
+      color: white;
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 4px;
+      text-align: center;
+      margin-bottom: 12px;
+  }
+  .btn-clear:hover { background-color: #962d22; }
+  #detayChart {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      background: #1e1e1e;
+      border: 1px solid #444;
+      border-radius: 4px;
+  }
+  .filter-label-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: bold;
+      color: #ccc;
+      margin-bottom: 5px;
+  }
+  .filter-action-links a {
+      color: #f1c40f;
+      text-decoration: none;
+      font-weight: normal;
+      font-size: 10px;
+  }
+  .filter-action-links a:hover { text-decoration: underline; }
+  .dropdown-toggle-btn {
+      margin-bottom: 5px !important;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+  }
+  .dropdown-search-input {
+      background: transparent;
+      border: none;
+      color: #fff;
+      width: 100%;
+      font-size: 12px;
+      outline: none;
+      padding: 0;
+  }
+  .dropdown-search-input::placeholder {
+      color: #ccc;
+  }
+  .dropdown-container {
+      display: none;
+      border: 1px solid #444;
+      max-height: 170px;
+      overflow-y: auto;
+      background: #2a2a2a;
+      padding: 5px;
+      margin-bottom: 10px;
+      border-radius: 4px;
+  }
+  .breakdown-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #fff;
+      cursor: pointer;
+      background: #2c3539;
+      padding: 5px 8px;
+      border: 1px solid #555;
+      border-radius: 4px;
+      margin-top: 2px;
+      margin-bottom: 12px;
+      user-select: none;
+  }
+  .info-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background-color: #2980b9;
+      color: #fff;
+      font-size: 10px;
+      font-weight: bold;
+      font-style: italic;
+      font-family: Georgia, serif;
+      cursor: pointer;
+      border: 1px solid #4dd0e1;
+      user-select: none;
+  }
+  .info-popup {
+      display: none;
+      position: fixed;
+      width: 320px;
+      background: #1b2226;
+      border: 1px solid #f1c40f;
+      color: #eee;
+      padding: 10px 12px;
+      font-size: 11px;
+      line-height: 1.45;
+      border-radius: 5px;
+      z-index: 9999;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+  }
+</style>
+
+<div class="performans-layout">
+<!-- SOL TARAF: FİLTRELEME ALANI -->
+<div class="filter-sidebar">
+<div class="box-title" style="font-size: 11px; margin-bottom: 12px; border-bottom: 1px solid #555;">FİLTRELER</div>
+
+<!-- 1. AKSİYON BUTONLARI -->
+<button class="btn-apply" onclick="applyFilters()">FİLTREYİ UYGULA</button>
+<button class="btn-clear" onclick="clearAllFilters()">TÜM FİLTRELERİ TEMİZLE</button>
+
+<!-- 2. ZAMAN PERİYODU (X EKSENİ) -->
+<div class="filter-block">
+<div class="filter-label">Zaman Periyodu (X Ekseni)</div>
+<select id="timeGroupBy" class="calc-select">
+<option value="DAY" selected>Günlük</option>
+<option value="WEEK">Haftalık</option>
+<option value="MONTH">Aylık</option>
+</select>
+</div>
+
+<!-- 3. BAŞLANGIÇ TARİHİ (YAKIN VADE) -->
+<div class="filter-block">
+<div class="filter-label" title="Yakın Vade kolonunu filtreler (Grafik limiti: Son 1 yıl)">Başlangıç Tarihi</div>
+<div class="filter-input-row">
+<input type="text" id="filter-tarih-start" placeholder="Başlangıç">
+<button class="date-btn" onclick="openCalendar('filter-tarih-start', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-tarih-start').value='';">X</button>
+</div>
+<div class="filter-input-row">
+<input type="text" id="filter-tarih-end" placeholder="Bitiş">
+<button class="date-btn" onclick="openCalendar('filter-tarih-end', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-tarih-end').value='';">X</button>
+</div>
+</div>
+
+<!-- 4. VADE TARİHİ (UZAK VADE) -->
+<div class="filter-block">
+<div class="filter-label" title="Uzak Vade kolonunu filtreler">Vade Tarihi</div>
+<div class="filter-input-row">
+<input type="text" id="filter-vade-start" placeholder="Başlangıç">
+<button class="date-btn" onclick="openCalendar('filter-vade-start', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-vade-start').value='';">X</button>
+</div>
+<div class="filter-input-row">
+<input type="text" id="filter-vade-end" placeholder="Bitiş">
+<button class="date-btn" onclick="openCalendar('filter-vade-end', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-vade-end').value='';">X</button>
+</div>
+</div>
+
+<!-- 5. MÜŞTERİ FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>MÜŞTERİ</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-musteri', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-musteri', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-musteri-container')">
+<input type="text" id="musteri-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('musteri-search', 'dd-musteri', 'dd-musteri-container')" onfocus="openFilterDropdown('dd-musteri-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-musteri-container" class="dropdown-container">
+<div id="dd-musteri" class="multi-filter-dropdown"></div>
+</div>
+</div>
+
+<!-- 6. FX/PM FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>FX/PM</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-fxpm', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-fxpm', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-fxpm-container')">
+<input type="text" id="fxpm-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('fxpm-search', 'dd-fxpm', 'dd-fxpm-container')" onfocus="openFilterDropdown('dd-fxpm-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-fxpm-container" class="dropdown-container">
+<div id="dd-fxpm" class="multi-filter-dropdown"></div>
+</div>
+</div>
+
+<!-- 7. ÇİFT FİLTRESİ + ÇİFTE GÖRE AYRIŞTIR -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>ÇİFT</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-cift', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-cift', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-cift-container')">
+<input type="text" id="cift-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('cift-search', 'dd-cift', 'dd-cift-container')" onfocus="openFilterDropdown('dd-cift-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-cift-container" class="dropdown-container">
+<div id="dd-cift" class="multi-filter-dropdown"></div>
+</div>
+<label class="breakdown-box" title="İşaretliyken her çift için ayrı çizgi ve ayrı oran barı gösterilir. İşaret kaldırılırsa seçili çiftlerin USD Karşılığı tek çizgide toplanır; birden fazla çift seçiliyse oran barları gizlenir.">
+<input type="checkbox" id="splitByPair" checked style="cursor: pointer;">
+<span>Çifte göre ayrıştır</span>
+</label>
+</div>
+
+<!-- 8. YÖN FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>YÖN</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-yon', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-yon', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-yon-container')">
+<input type="text" id="yon-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('yon-search', 'dd-yon', 'dd-yon-container')" onfocus="openFilterDropdown('dd-yon-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-yon-container" class="dropdown-container">
+<div id="dd-yon" class="multi-filter-dropdown"></div>
+</div>
+</div>
+
+<!-- 9. GÜN FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>GÜN</span>
+<span class="filter-action-links">
+<a href="#" onclick="clearGunFilter(); return false;">Temizle</a>
+</span>
+</div>
+<div style="display:flex; gap:5px; margin-bottom:12px;">
+<input type="number" id="gun-min" placeholder="Min" class="calc-select" style="margin-bottom:0; flex:1;">
+<input type="number" id="gun-max" placeholder="Max" class="calc-select" style="margin-bottom:0; flex:1;">
+</div>
+</div>
+
+<!-- 10. GRAFİK TİPİ FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>GRAFİK TİPİ</span>
+<span class="info-icon" onmouseenter="showChartTypeInfo(event)" onmouseleave="hideChartTypeInfo()">i</span>
+</div>
+<select id="chartTypeSelect" class="calc-select">
+<option value="OPEN" selected>Açık İşlemleri Göster</option>
+<option value="NEW">Yeni İşlemleri Göster</option>
+</select>
+</div>
+</div>
+
+<!-- SAĞ TARAF: GRAFİK ALANI -->
+<div class="chart-area">
+<div class="chart-meta-bar">
+<div class="dir-legend-group" id="dirLegendGroup">
+<span class="dir-legend-item"><span class="dir-swatch" style="background:rgba(0,230,118,0.55); border:1px solid #00e676;"></span> BUY&gt;SELL Oran</span>
+<span class="dir-legend-item"><span class="dir-swatch" style="background:rgba(255,82,82,0.55); border:1px solid #ff5252;"></span> SELL&gt;BUY Oran</span>
+</div>
+<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+<span id="barHiddenNotice" class="chart-notice-badge" style="display:none;"></span>
+<span id="yearLimitNotice" class="chart-notice-badge" style="display:none;"></span>
+</div>
+</div>
+<div id="detayChart"></div>
+</div>
+</div>
+
+<!-- GRAFİK TİPİ AÇIKLAMA POP-UP -->
+<div id="chartTypeInfoPopup" class="info-popup">
+<div style="color:#f1c40f; font-weight:bold; margin-bottom:6px; border-bottom:1px solid #444; padding-bottom:3px;">Grafik Tipi Gösterim Farkı</div>
+<div style="margin-bottom:6px;">
+<strong style="color:#00e676;">Açık İşlemleri Göster:</strong> Seçili tarih aralığındaki her bir günde vadesi devam eden (Yakın Vade dahil, Uzak Vade hariç) tüm swap işlemlerinin toplam USD Karşılığı hacmini ve USD Karşılığı bazlı ağırlıklı ortalama oranını gösterir. Seçili başlangıç tarihinden önce açılmış olup vadesi devam eden swaplar da stoğa dahil edilir.
+</div>
+<div style="margin-bottom:6px;">
+<strong style="color:#4dd0e1;">Yeni İşlemleri Göster:</strong> Sadece <b>Yakın Vade</b> tarihi seçili aralıkta olan yeni swapları getirir ve yalnızca işlemin Yakın Vade gününde gösterir; geriden devreden açık işlemler dahil edilmez. İşlem olmayan günlerde çizgi sıfıra düşmez, kesik (boş) görünür.
+</div>
+<div style="color:#ccc; font-size:10px; background:#14191c; padding:6px; border-radius:4px; border-left:2px solid #f1c40f;">
+<b>Not:</b> Grafik en fazla <b>son 1 yıl</b> aralığını kapsar. Oran barlarında <b>BUY&gt;SELL</b> işlemleri yeşil, <b>SELL&gt;BUY</b> işlemleri kırmızı renkte katmanlı olarak gösterilir.
+</div>
+</div>
+
+<!-- Takvim Modalı -->
+<div id="calendarModal" style="display: none; position: absolute; background: #2d2d2d; border: 2px solid #f1c40f; padding: 10px; z-index: 2000; width: 230px; box-shadow: 0 0 20px #000; border-radius: 4px;">
+<span id="calCloseBtn" style="position: absolute; top: 4px; right: 12px; color: #fff; font-size: 22px; cursor: pointer; font-weight: bold; line-height: 1;" onclick="document.getElementById('calendarModal').style.display='none'">&times;</span>
+<div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;">
+<select id="yearSelect" class="year-selector" onchange="changeMonth(0)" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 80%; font-size: 12px;"></select>
+<div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
+<button type="button" onclick="changeMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button>
+<div id="calendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div>
+<button type="button" onclick="changeMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button>
+</div>
+</div>
+<div class="calendar-grid" id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div>
+<button class="today-bottom-btn" type="button" onclick="setToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button>
+</div>
+
+<script>
+const rawData = {{ data | tojson | safe }};
+const ONE_DAY_MS = 86400000;
+const DEFAULT_PAIR = "USD/TRY";
+const PAIR_COLORS = ['#00bcd4', '#f1c40f', '#e040fb', '#ff9800', '#4fc3f7', '#aed581', '#ff80ab', '#26a69a', '#ab47bc', '#ff7043'];
+const BS_FILL = 'rgba(0, 230, 118, 0.50)';
+const BS_BORDER = '#00e676';
+const SB_FILL = 'rgba(255, 82, 82, 0.50)';
+const SB_BORDER = '#ff5252';
+const OTHER_FILL = 'rgba(241, 196, 15, 0.40)';
+const OTHER_BORDER = '#f1c40f';
+
+let myChart = null;
+let lastChartMeta = null;
+let legendSelectedState = {};
+
+function showChartTypeInfo(e) {
+  const popup = document.getElementById('chartTypeInfoPopup');
+  if (!popup) return;
+  popup.style.display = 'block';
+  const rect = e.currentTarget.getBoundingClientRect();
+  const popH = popup.offsetHeight || 230;
+  let top = rect.top - popH / 2 + rect.height / 2;
+  if (top + popH > window.innerHeight - 10) top = window.innerHeight - popH - 10;
+  if (top < 10) top = 10;
+  popup.style.left = (rect.right + 10) + 'px';
+  popup.style.top = top + 'px';
+}
+
+function hideChartTypeInfo() {
+  const popup = document.getElementById('chartTypeInfoPopup');
+  if (popup) popup.style.display = 'none';
+}
+
+function escapeHtml(str) {
+  return String(str === undefined || str === null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+}
+
+function parseUTCDateMs(str) {
+  if (!str) return null;
+  let clean = String(str).trim().split(' ')[0].split('T')[0];
+  let p = clean.split(/[\/\.\-]/);
+  if (p.length === 3) {
+      if (p[0].length === 4) return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      return Date.UTC(Number(p[2]), Number(p[1]) - 1, Number(p[0]));
+  }
+  return null;
+}
+
+function formatUTCDateISO(ms) {
+  let d = new Date(ms);
+  return d.getUTCFullYear() + '-' +
+         String(d.getUTCMonth() + 1).padStart(2, '0') + '-' +
+         String(d.getUTCDate()).padStart(2, '0');
+}
+
+function formatUTCDateTR(ms) {
+  let d = new Date(ms);
+  return String(d.getUTCDate()).padStart(2, '0') + '/' +
+         String(d.getUTCMonth() + 1).padStart(2, '0') + '/' +
+         d.getUTCFullYear();
+}
+
+function formatPeriodDisplay(isoStr, timeGroupBy) {
+  if (!isoStr) return '';
+  let p = isoStr.split('-');
+  if (p.length !== 3) return isoStr;
+  if (timeGroupBy === 'MONTH') {
+      return `${p[1]}/${p[0]}`;
+  }
+  return `${p[2]}/${p[1]}/${p[0]}`;
+}
+
+function formatNumberTR(val, maxDec = 2) {
+  if (val === null || val === undefined || isNaN(val)) return "0";
+  return Number(val).toLocaleString('tr-TR', { minimumFractionDigits: maxDec, maximumFractionDigits: maxDec });
+}
+
+function getOneYearAgoUTC() {
+  const now = new Date();
+  return Date.UTC(now.getFullYear() - 1, now.getMonth(), now.getDate());
+}
+
+function getTodayUTC() {
+  const now = new Date();
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function setDefaultDates() {
+  let d3Months = new Date();
+  d3Months.setMonth(d3Months.getMonth() - 3);
+  document.getElementById('filter-tarih-start').value =
+      String(d3Months.getDate()).padStart(2, '0') + "/" +
+      String(d3Months.getMonth() + 1).padStart(2, '0') + "/" +
+      d3Months.getFullYear();
+
+  let dToday = new Date();
+  document.getElementById('filter-tarih-end').value =
+      String(dToday.getDate()).padStart(2, '0') + "/" +
+      String(dToday.getMonth() + 1).padStart(2, '0') + "/" +
+      dToday.getFullYear();
+
+  document.getElementById('filter-vade-start').value = '';
+  document.getElementById('filter-vade-end').value = '';
+}
+
+function setDefaultCiftSelection() {
+  const checkboxes = Array.from(document.querySelectorAll('#dd-cift input[type="checkbox"]'));
+  const hasDefault = checkboxes.some(cb => cb.value === DEFAULT_PAIR);
+  checkboxes.forEach(cb => {
+      cb.checked = hasDefault ? (cb.value === DEFAULT_PAIR) : true;
+  });
+}
+
+function checkAll(id, state) {
+  document.querySelectorAll(`#${id} input[type="checkbox"]`).forEach(cb => cb.checked = state);
+}
+
+function clearGunFilter() {
+  document.getElementById('gun-min').value = '';
+  document.getElementById('gun-max').value = '';
+}
+
+function openFilterDropdown(id) {
+  let el = document.getElementById(id);
+  if (el) el.style.display = 'block';
+}
+
+function toggleFilterDropdown(id) {
+  let el = document.getElementById(id);
+  el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';
+}
+
+function filterChecklist(inputId, listId, containerId) {
+  const input = document.getElementById(inputId);
+  const filterVal = input ? input.value.toLocaleLowerCase('tr-TR').trim() : '';
+  openFilterDropdown(containerId);
+  document.querySelectorAll(`#${listId} label`).forEach(lbl => {
+      const txt = lbl.textContent.toLocaleLowerCase('tr-TR');
+      lbl.style.display = txt.includes(filterVal) ? 'block' : 'none';
+  });
+}
+
+function sortPairsCustom(a, b) {
+  if (a === DEFAULT_PAIR && b !== DEFAULT_PAIR) return -1;
+  if (b === DEFAULT_PAIR && a !== DEFAULT_PAIR) return 1;
+  return String(a).localeCompare(String(b), 'tr-TR');
+}
+
+function clearAllFilters() {
+  document.getElementById('timeGroupBy').value = 'DAY';
+  setDefaultDates();
+
+  ['musteri-search', 'fxpm-search', 'cift-search', 'yon-search'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+  });
+  ['dd-musteri', 'dd-fxpm', 'dd-cift', 'dd-yon'].forEach(id => {
+      document.querySelectorAll(`#${id} label`).forEach(lbl => lbl.style.display = 'block');
+  });
+
+  checkAll('dd-musteri', true);
+  checkAll('dd-fxpm', true);
+  setDefaultCiftSelection();
+  document.getElementById('splitByPair').checked = true;
+  checkAll('dd-yon', true);
+  clearGunFilter();
+  document.getElementById('chartTypeSelect').value = 'OPEN';
+
+  document.querySelectorAll('.dropdown-container').forEach(el => el.style.display = 'none');
+  applyFilters();
+}
+
+document.addEventListener("DOMContentLoaded", function() {
+  myChart = echarts.init(document.getElementById('detayChart'), 'dark');
+
+  // Çift legend tıklandığında ilgili çiftin bar serilerini de eşzamanlı gizle/göster
+  myChart.on('legendselectchanged', function(params) {
+      legendSelectedState = Object.assign({}, params.selected || {});
+      if (!lastChartMeta || !lastChartMeta.splitByPair || !lastChartMeta.showBars) return;
+      const pairName = params.name;
+      if (lastChartMeta.barPairs.includes(pairName)) {
+          const isSelected = !!params.selected[pairName];
+          myChart.dispatchAction({ type: isSelected ? 'legendSelect' : 'legendUnSelect', name: '__bar_low__' + pairName });
+          myChart.dispatchAction({ type: isSelected ? 'legendSelect' : 'legendUnSelect', name: '__bar_high__' + pairName });
+      }
+  });
+
+  if (typeof onFieldChange === 'function') {
+      const originalOnFieldChange = onFieldChange;
+      onFieldChange = function(id) {
+          originalOnFieldChange(id);
+      };
+  }
+
+  document.querySelectorAll('.date-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+          const yearSelect = document.getElementById('yearSelect');
+          if (yearSelect) {
+              const currentYear = new Date().getFullYear();
+              if (yearSelect.options.length === 0 || parseInt(yearSelect.options[0].value) > currentYear - 2) {
+                  let selectedVal = yearSelect.value;
+                  yearSelect.innerHTML = '';
+                  for (let i = currentYear - 5; i <= currentYear + 5; i++) {
+                      let opt = document.createElement('option');
+                      opt.value = i;
+                      opt.innerText = i;
+                      if (i == selectedVal) opt.selected = true;
+                      yearSelect.appendChild(opt);
+                  }
+                  if (!selectedVal) yearSelect.value = currentYear;
+              }
+          }
+      });
+  });
+
+  const musSet = new Set();
+  const fxpmSet = new Set();
+  const ciftSet = new Set();
+  const yonSet = new Set();
+
+  rawData.forEach(row => {
+      let m = String(row['MÜŞTERİ'] || 'BİLİNMEYEN').trim();
+      row['_MUSTERI'] = m;
+      musSet.add(m);
+
+      let f = String(row['FXPM'] || 'BİLİNMEYEN').trim().toUpperCase();
+      row['_FXPM'] = f;
+      fxpmSet.add(f);
+
+      let c = String(row['ÇİFT'] || 'BİLİNMEYEN').trim().toUpperCase();
+      row['_CIFT'] = c;
+      ciftSet.add(c);
+
+      let y = String(row['YÖN'] || 'BİLİNMEYEN').trim().toUpperCase();
+      row['_YON'] = y;
+      yonSet.add(y);
+  });
+
+  const buildCheckboxHtml = (items, defaultChecked, truncate30 = false) => {
+      let html = '';
+      items.forEach(val => {
+          const disp = (truncate30 && val.length > 30) ? val.substring(0, 30) + '…' : val;
+          html += `<label title="${escapeHtml(val)}" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${escapeHtml(val)}" ${defaultChecked ? 'checked' : ''} style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
+      });
+      return html;
+  };
+
+  document.getElementById('dd-musteri').innerHTML = buildCheckboxHtml(
+      Array.from(musSet).sort((a, b) => a.localeCompare(b, 'tr-TR')), true, true
+  );
+  document.getElementById('dd-fxpm').innerHTML = buildCheckboxHtml(
+      Array.from(fxpmSet).sort((a, b) => a.localeCompare(b, 'tr-TR')), true, false
+  );
+  document.getElementById('dd-cift').innerHTML = buildCheckboxHtml(
+      Array.from(ciftSet).sort(sortPairsCustom), false, false
+  );
+  setDefaultCiftSelection();
+
+  document.getElementById('dd-yon').innerHTML = buildCheckboxHtml(
+      Array.from(yonSet).sort((a, b) => a.localeCompare(b, 'tr-TR')), true, false
+  );
+
+  window.addEventListener('resize', function() {
+      if (myChart) myChart.resize();
+  });
+
+  setDefaultDates();
+  applyFilters();
+});
+
+function getPeriodKey(rawDt, timeGroupBy) {
+  if (!rawDt) return null;
+  if (timeGroupBy === 'DAY') {
+      return rawDt;
+  } else if (timeGroupBy === 'MONTH') {
+      return rawDt.substring(0, 7) + '-01';
+  } else if (timeGroupBy === 'WEEK') {
+      let p = rawDt.split('-');
+      let d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+      let day = d.getUTCDay();
+      let diff = d.getUTCDate() - day + (day === 0 ? -6 : 1);
+      let mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), diff));
+      return mon.getUTCFullYear() + '-' +
+             String(mon.getUTCMonth() + 1).padStart(2, '0') + '-' +
+             String(mon.getUTCDate()).padStart(2, '0');
+  }
+  return rawDt;
+}
+
+function classifyDirection(yonStr) {
+  const y = String(yonStr || '').toUpperCase().replace(/\s+/g, '');
+  if (y.includes('BUY>SELL') || y === 'BUY' || y.startsWith('BUY')) return 'BS';
+  if (y.includes('SELL>BUY') || y === 'SELL' || y.startsWith('SELL')) return 'SB';
+  return 'OTHER';
+}
+
+function applyFilters() {
+  const timeGroupBy = document.getElementById('timeGroupBy').value;
+  const chartType = document.getElementById('chartTypeSelect').value;
+  const splitByPair = document.getElementById('splitByPair').checked;
+
+  const startStr = document.getElementById('filter-tarih-start').value;
+  const endStr = document.getElementById('filter-tarih-end').value;
+  const vadeStartStr = document.getElementById('filter-vade-start').value;
+  const vadeEndStr = document.getElementById('filter-vade-end').value;
+
+  const tStartUTC = parseUTCDateMs(startStr);
+  const tEndUTC = parseUTCDateMs(endStr);
+  const vStartUTC = parseUTCDateMs(vadeStartStr);
+  const vEndUTC = parseUTCDateMs(vadeEndStr);
+
+  const oneYearAgoUTC = getOneYearAgoUTC();
+  const todayUTC = getTodayUTC();
+
+  // Grafik alt sınırı: son 1 yıl limiti
+  const clampedByYearLimit = (tStartUTC !== null && tStartUTC < oneYearAgoUTC);
+  const winStartUTC = (tStartUTC !== null) ? Math.max(tStartUTC, oneYearAgoUTC) : oneYearAgoUTC;
+  let winEndUTC = (tEndUTC !== null) ? tEndUTC : todayUTC;
+
+  const yearNotice = document.getElementById('yearLimitNotice');
+  if (yearNotice) {
+      if (clampedByYearLimit) {
+          yearNotice.innerText = `Grafik limiti uygulandı: En erken ${formatUTCDateTR(oneYearAgoUTC)} (Son 1 yıl)`;
+          yearNotice.style.display = 'inline-block';
+      } else {
+          yearNotice.style.display = 'none';
+      }
+  }
+
+  const getChecked = (id) => Array.from(document.querySelectorAll(`#${id} input:checked`)).map(cb => cb.value);
+  const selMusteri = getChecked('dd-musteri');
+  const selFxpm = getChecked('dd-fxpm');
+  const selCift = getChecked('dd-cift');
+  const selYon = getChecked('dd-yon');
+
+  const gunMin = document.getElementById('gun-min').value;
+  const gunMax = document.getElementById('gun-max').value;
+
+  let filtered = rawData.filter(r => {
+      if (!selMusteri.includes(r['_MUSTERI'])) return false;
+      if (!selFxpm.includes(r['_FXPM'])) return false;
+      if (!selCift.includes(r['_CIFT'])) return false;
+      if (!selYon.includes(r['_YON'])) return false;
+
+      let gNum = Number(r['GÜN'] || 0);
+      if (gunMin !== "" && gNum < Number(gunMin)) return false;
+      if (gunMax !== "" && gNum > Number(gunMax)) return false;
+
+      let dYakin = parseUTCDateMs(r['Yakın Vade']);
+      let dUzak = parseUTCDateMs(r['Uzak Vade']);
+      if (dYakin === null) return false;
+      let dUzakEff = (dUzak === null || dUzak <= dYakin) ? (dYakin + ONE_DAY_MS) : dUzak;
+
+      // Vade Tarihi (Uzak Vade) filtresi
+      if (vStartUTC !== null && (dUzak === null || dUzak < vStartUTC)) return false;
+      if (vEndUTC !== null && (dUzak === null || dUzak > vEndUTC)) return false;
+
+      if (chartType === 'NEW') {
+          // Yeni İşlemleri Göster: Yakın Vade seçili aralıkta (ve son 1 yıl limitinde) olmalı
+          if (dYakin < winStartUTC) return false;
+          if (tEndUTC !== null && dYakin > tEndUTC) return false;
+      } else {
+          // Açık İşlemleri Göster: Geriden devreden açık işlemler dahil (dYakin <= gün < dUzak)
+          if (dUzakEff <= winStartUTC) return false;
+          if (tEndUTC !== null && dYakin > tEndUTC) return false;
+      }
+      return true;
+  });
+
+  // Bitiş tarihi boş bırakıldıysa ve gelecek vadeli yeni/açık işlemler varsa aralığı genişlet
+  if (tEndUTC === null && filtered.length > 0) {
+      let maxDataMs = winEndUTC;
+      filtered.forEach(r => {
+          let dY = parseUTCDateMs(r['Yakın Vade']);
+          if (dY !== null && dY > maxDataMs) maxDataMs = dY;
+      });
+      winEndUTC = maxDataMs;
+  }
+
+  updateChart(filtered, selCift, splitByPair, timeGroupBy, winStartUTC, winEndUTC, chartType);
+}
+
+function updateChart(filtered, selCift, splitByPair, timeGroupBy, winStartUTC, winEndUTC, chartType) {
+  const showBars = splitByPair || selCift.length === 1;
+  const barHiddenNotice = document.getElementById('barHiddenNotice');
+  const dirLegendGroup = document.getElementById('dirLegendGroup');
+
+  if (barHiddenNotice) {
+      if (!splitByPair && selCift.length > 1) {
+          barHiddenNotice.innerText = 'Birden fazla çift seçili ve "Çifte göre ayrıştır" kapalı: Oran barları gizlendi (yalnızca toplam USD Karşılığı gösteriliyor).';
+          barHiddenNotice.style.display = 'inline-block';
+      } else {
+          barHiddenNotice.style.display = 'none';
+      }
+  }
+  if (dirLegendGroup) {
+      dirLegendGroup.style.display = showBars ? 'flex' : 'none';
+  }
+
+  // Tarih aralığındaki tüm periyotları kronolojik oluştur
+  let allPeriods = [];
+  if (winStartUTC !== null && winEndUTC !== null && winStartUTC <= winEndUTC) {
+      let pSet = new Set();
+      for (let ms = winStartUTC; ms <= winEndUTC; ms += ONE_DAY_MS) {
+          pSet.add(getPeriodKey(formatUTCDateISO(ms), timeGroupBy));
+      }
+      allPeriods = Array.from(pSet).sort((a, b) => new Date(a) - new Date(b));
+  }
+  const xLabels = allPeriods.map(dt => formatPeriodDisplay(dt, timeGroupBy));
+
+  const defaultLabel = (chartType === 'NEW') ? 'TOPLAM YENİ HACİM (USD)' : 'TOPLAM AÇIK HACİM (USD)';
+  let volMap = {};
+  let periodDaysMap = {};
+  let rateMap = {};
+  let pairsInDataSet = new Set();
+
+  filtered.forEach(r => {
+      let startMs = parseUTCDateMs(r['Yakın Vade']);
+      let endMs = parseUTCDateMs(r['Uzak Vade']);
+      if (startMs === null) return;
+      if (endMs === null || endMs <= startMs) {
+          endMs = startMs + ONE_DAY_MS;
+      }
+
+      let usdAmt = Number(r['USD Karşılığı']) || 0;
+      let oran = Number(r['Oran']) || 0;
+      let pair = r['_CIFT'] || 'BİLİNMEYEN';
+      let dirType = classifyDirection(r['_YON']);
+      let groupKey = splitByPair ? pair : defaultLabel;
+
+      pairsInDataSet.add(pair);
+
+      const accumulateDay = (dayMs) => {
+          let dayIso = formatUTCDateISO(dayMs);
+          let dt = getPeriodKey(dayIso, timeGroupBy);
+
+          if (!periodDaysMap[dt]) periodDaysMap[dt] = new Set();
+          periodDaysMap[dt].add(dayIso);
+
+          if (!volMap[groupKey]) volMap[groupKey] = {};
+          if (!volMap[groupKey][dt]) volMap[groupKey][dt] = 0;
+          volMap[groupKey][dt] += usdAmt;
+
+          if (!rateMap[pair]) rateMap[pair] = {};
+          if (!rateMap[pair][dt]) {
+              rateMap[pair][dt] = { bsUsd: 0, bsWeighted: 0, sbUsd: 0, sbWeighted: 0, otherUsd: 0, otherWeighted: 0 };
+          }
+          let rObj = rateMap[pair][dt];
+          if (dirType === 'BS') {
+              rObj.bsUsd += usdAmt;
+              rObj.bsWeighted += (usdAmt * oran);
+          } else if (dirType === 'SB') {
+              rObj.sbUsd += usdAmt;
+              rObj.sbWeighted += (usdAmt * oran);
+          } else {
+              rObj.otherUsd += usdAmt;
+              rObj.otherWeighted += (usdAmt * oran);
+          }
+      };
+
+      if (chartType === 'NEW') {
+          if (startMs >= winStartUTC && startMs <= winEndUTC) {
+              accumulateDay(startMs);
+          }
+      } else {
+          let loopStart = Math.max(startMs, winStartUTC);
+          let loopEnd = Math.min(endMs, winEndUTC + ONE_DAY_MS);
+          for (let ms = loopStart; ms < loopEnd; ms += ONE_DAY_MS) {
+              accumulateDay(ms);
+          }
+      }
+  });
+
+  // Aktif çift listesi (verisi olan seçili çiftler; hiç veri yoksa seçili çiftlerden ilki boş gösterim için)
+  let activePairs = Array.from(pairsInDataSet).sort(sortPairsCustom);
+  if (activePairs.length === 0 && selCift.length > 0) {
+      activePairs = [...selCift].sort(sortPairsCustom);
+  }
+
+  let pairColorMap = {};
+  activePairs.forEach((p, idx) => {
+      pairColorMap[p] = PAIR_COLORS[idx % PAIR_COLORS.length];
+  });
+
+  let echartsSeries = [];
+  let legendNames = [];
+  let volLookup = {};
+
+  // 1. İkincil Y Ekseni: Oran Barları (Her çift için ayrı yan yana, yön bazlı 2 renkli katmanlı bar)
+  let barPairs = [];
+  if (showBars && activePairs.length > 0) {
+      barPairs = splitByPair ? activePairs : [selCift[0]];
+      const multiBar = barPairs.length > 1;
+      const barWidthMax = barPairs.length > 3 ? 12 : (barPairs.length > 1 ? 18 : 26);
+
+      barPairs.forEach(pair => {
+          const pColor = pairColorMap[pair] || '#f1c40f';
+          let lowData = [];
+          let highData = [];
+
+          allPeriods.forEach(dt => {
+              let rec = rateMap[pair] && rateMap[pair][dt];
+              let bs = (rec && rec.bsUsd > 0) ? (rec.bsWeighted / rec.bsUsd) : null;
+              let sb = (rec && rec.sbUsd > 0) ? (rec.sbWeighted / rec.sbUsd) : null;
+              let other = (rec && rec.otherUsd > 0) ? (rec.otherWeighted / rec.otherUsd) : null;
+
+              const makeBarItem = (val, fill, dirBorder) => ({
+                  value: Number(val.toFixed(4)),
+                  itemStyle: {
+                      color: fill,
+                      borderColor: multiBar ? pColor : dirBorder,
+                      borderWidth: multiBar ? 1.5 : 1
+                  }
+              });
+
+              if (bs !== null && sb !== null) {
+                  if ((bs >= 0 && sb >= 0) || (bs <= 0 && sb <= 0)) {
+                      if (Math.abs(bs) <= Math.abs(sb)) {
+                          lowData.push(makeBarItem(bs, BS_FILL, BS_BORDER));
+                          let diff = sb - bs;
+                          highData.push(Math.abs(diff) > 1e-9 ? makeBarItem(diff, SB_FILL, SB_BORDER) : null);
+                      } else {
+                          lowData.push(makeBarItem(sb, SB_FILL, SB_BORDER));
+                          let diff = bs - sb;
+                          highData.push(Math.abs(diff) > 1e-9 ? makeBarItem(diff, BS_FILL, BS_BORDER) : null);
+                      }
+                  } else {
+                      // Zıt işaretli oranlar (biri pozitif biri negatif) sıfırdan iki yöne ayrı çizilir
+                      lowData.push(makeBarItem(bs, BS_FILL, BS_BORDER));
+                      highData.push(makeBarItem(sb, SB_FILL, SB_BORDER));
+                  }
+              } else if (bs !== null) {
+                  lowData.push(makeBarItem(bs, BS_FILL, BS_BORDER));
+                  highData.push(null);
+              } else if (sb !== null) {
+                  lowData.push(makeBarItem(sb, SB_FILL, SB_BORDER));
+                  highData.push(null);
+              } else if (other !== null) {
+                  lowData.push(makeBarItem(other, OTHER_FILL, OTHER_BORDER));
+                  highData.push(null);
+              } else {
+                  lowData.push(null);
+                  highData.push(null);
+              }
+          });
+
+          echartsSeries.push({
+              name: '__bar_low__' + pair,
+              type: 'bar',
+              stack: 'rate_stack_' + pair,
+              yAxisIndex: 1,
+              barMaxWidth: barWidthMax,
+              barGap: '15%',
+              z: 1,
+              data: lowData
+          });
+          echartsSeries.push({
+              name: '__bar_high__' + pair,
+              type: 'bar',
+              stack: 'rate_stack_' + pair,
+              yAxisIndex: 1,
+              barMaxWidth: barWidthMax,
+              barGap: '15%',
+              z: 1,
+              data: highData
+          });
+      });
+  }
+
+  // 2. Birincil Y Ekseni: USD Karşılığı Çizgi Serileri
+  let lineKeys = splitByPair ? activePairs : [defaultLabel];
+  lineKeys.forEach((seriesName, idx) => {
+      const lineColor = splitByPair ? (pairColorMap[seriesName] || PAIR_COLORS[idx % PAIR_COLORS.length]) : '#4fc3f7';
+      volLookup[seriesName] = {};
+
+      let dataPoints = allPeriods.map(dt => {
+          let hasVal = volMap[seriesName] && volMap[seriesName][dt] !== undefined && volMap[seriesName][dt] !== 0;
+          if (chartType === 'NEW' && !hasVal) {
+              volLookup[seriesName][dt] = null;
+              return null;
+          }
+          let rawVal = (volMap[seriesName] && volMap[seriesName][dt]) ? volMap[seriesName][dt] : 0;
+          let divisor = (chartType === 'NEW' || timeGroupBy === 'DAY') ? 1 : (periodDaysMap[dt] ? periodDaysMap[dt].size : 1);
+          let finalVal = rawVal / divisor;
+          volLookup[seriesName][dt] = finalVal;
+          return finalVal;
+      });
+
+      legendNames.push(seriesName);
+      echartsSeries.push({
+          name: seriesName,
+          type: 'line',
+          yAxisIndex: 0,
+          smooth: true,
+          connectNulls: false,
+          showSymbol: chartType === 'NEW',
+          symbolSize: 6,
+          itemStyle: { color: lineColor },
+          lineStyle: { width: splitByPair ? 2 : 2.5, color: lineColor },
+          z: 4,
+          data: dataPoints
+      });
+  });
+
+  legendSelectedState = {};
+  legendNames.forEach(n => { legendSelectedState[n] = true; });
+
+  lastChartMeta = {
+      allPeriods,
+      xLabels,
+      volLookup,
+      rateMap,
+      activePairs,
+      barPairs,
+      splitByPair,
+      showBars,
+      defaultLabel,
+      chartType,
+      pairColorMap
+  };
+
+  let yAxisLeftName = (chartType === 'NEW') ? 'YENİ İŞLEM HACMİ (USD)' : 'AÇIK HACİM (USD)';
+
+  let option = {
+      backgroundColor: '#1e1e1e',
+      tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'cross' },
+          backgroundColor: 'rgba(22, 27, 31, 0.96)',
+          borderColor: '#f1c40f',
+          textStyle: { color: '#eee', fontSize: 11 },
+          formatter: function(params) {
+              if (!params || params.length === 0 || !lastChartMeta) return '';
+              const dataIndex = params[0].dataIndex;
+              const dt = lastChartMeta.allPeriods[dataIndex];
+              const dateLabel = lastChartMeta.xLabels[dataIndex] || dt;
+              let lines = [`<div style="font-weight:bold; color:#f1c40f; border-bottom:1px solid #444; padding-bottom:3px; margin-bottom:5px;">${escapeHtml(dateLabel)}</div>`];
+
+              const formatRateLines = (pair) => {
+                  let rec = lastChartMeta.rateMap[pair] && lastChartMeta.rateMap[pair][dt];
+                  if (!rec) return '';
+                  let html = '';
+                  if (rec.bsUsd > 0) {
+                      let r = rec.bsWeighted / rec.bsUsd;
+                      html += `<div style="padding-left:12px; color:#00e676;">BUY&gt;SELL Oran: <b>%${formatNumberTR(r, 2)}</b></div>`;
+                  }
+                  if (rec.sbUsd > 0) {
+                      let r = rec.sbWeighted / rec.sbUsd;
+                      html += `<div style="padding-left:12px; color:#ff5252;">SELL&gt;BUY Oran: <b>%${formatNumberTR(r, 2)}</b></div>`;
+                  }
+                  if (rec.otherUsd > 0) {
+                      let r = rec.otherWeighted / rec.otherUsd;
+                      html += `<div style="padding-left:12px; color:#f1c40f;">Oran: <b>%${formatNumberTR(r, 2)}</b></div>`;
+                  }
+                  return html;
+              };
+
+              if (lastChartMeta.splitByPair) {
+                  let anyShown = false;
+                  lastChartMeta.activePairs.forEach(pair => {
+                      if (legendSelectedState[pair] === false) return;
+                      let vol = lastChartMeta.volLookup[pair] ? lastChartMeta.volLookup[pair][dt] : null;
+                      let rateHtml = lastChartMeta.showBars ? formatRateLines(pair) : '';
+                      if ((vol === null || vol === 0) && !rateHtml) return;
+                      anyShown = true;
+                      let dotColor = lastChartMeta.pairColorMap[pair] || '#fff';
+                      let volText = (vol !== null && vol !== undefined) ? `${formatNumberTR(vol, 0)} USD` : '-';
+                      lines.push(`<div style="margin-top:4px;"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${dotColor}; margin-right:5px;"></span><b>${escapeHtml(pair)}</b>: ${volText}</div>`);
+                      if (rateHtml) lines.push(rateHtml);
+                  });
+                  if (!anyShown) {
+                      lines.push(`<div style="color:#888;">İşlem yok</div>`);
+                  }
+              } else {
+                  let defKey = lastChartMeta.defaultLabel;
+                  let vol = lastChartMeta.volLookup[defKey] ? lastChartMeta.volLookup[defKey][dt] : null;
+                  let volText = (vol !== null && vol !== undefined) ? `${formatNumberTR(vol, 0)} USD` : '-';
+                  lines.push(`<div><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#4fc3f7; margin-right:5px;"></span><b>${escapeHtml(defKey)}</b>: ${volText}</div>`);
+                  if (lastChartMeta.showBars && lastChartMeta.barPairs.length === 1) {
+                      let rateHtml = formatRateLines(lastChartMeta.barPairs[0]);
+                      if (rateHtml) lines.push(rateHtml);
+                  }
+              }
+              return lines.join('');
+          }
+      },
+      legend: {
+          type: 'scroll',
+          top: 8,
+          data: legendNames,
+          textStyle: { color: '#ccc' }
+      },
+      grid: {
+          left: '3%',
+          right: showBars ? '4%' : '3%',
+          bottom: '15%',
+          containLabel: true
+      },
+      xAxis: {
+          type: 'category',
+          data: xLabels,
+          boundaryGap: true,
+          splitLine: { show: false },
+          axisLine: { lineStyle: { color: '#888' } },
+          axisLabel: { color: '#ccc' }
+      },
+      yAxis: [
+          {
+              type: 'value',
+              name: yAxisLeftName,
+              position: 'left',
+              splitLine: { lineStyle: { color: '#333' } },
+              axisLabel: { formatter: (value) => formatNumberTR(value, 0) }
+          },
+          {
+              type: 'value',
+              name: showBars ? 'ORAN (%)' : '',
+              show: showBars,
+              position: 'right',
+              splitLine: { show: false },
+              axisLabel: { formatter: (value) => '%' + formatNumberTR(value, 2) }
+          }
+      ],
+      dataZoom: [
+          { type: 'inside', start: 0, end: 100 },
+          { type: 'slider', start: 0, end: 100, textStyle: { color: '#fff' }, borderColor: '#555' }
+      ],
+      series: echartsSeries
+  };
+
+  myChart.setOption(option, true);
+}
+</script>
+{% endblock %}
+<!-- EOF templates/swap_detay.html -->
+Analyzing parsing validation and interface filtering logic
