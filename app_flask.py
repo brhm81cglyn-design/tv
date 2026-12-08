@@ -29,7 +29,7 @@ STATIC_PAGES_MAP = {
     "/taahhutlu_islemler": "majula_taahhutlu_islemler.html",
     "/taahhutlu_detay": "majula_taahhutlu_detay.html",
     "/sukuk_depo": "majula_sukuk_depo.html",
-    "/swap_performans": "majula_swap_performans.html",
+    "/swap_detay": "majula_swap_detay.html",
     "/teminat_cagrilari": "majula_teminat_cagrilari.html",
     "/teminat_projeksiyon": "majula_teminat_projeksiyon.html",
     "/turev_sihirbazi": "majula_turev_sihirbazi.html",
@@ -181,7 +181,6 @@ def _load_pivot_source_dataset(source):
         'taahhutlu_islemler': 'taahhutlu_islemler.json',
         'sukuk_depo': 'sukuk_depo.json',
         'eft_pos': 'transferler.json',
-        'swap_performans': 'swap_musteri_performans.json',
         'swap_donusleri': 'swap_donusleri.json',
         'teminat_cagrilari': 'margin_calls_islemler.json'
     }
@@ -961,30 +960,98 @@ def sukuk_depo_page():
     except Exception as e:
         return f"Sukuk Depo Sayfa Hatası: {str(e)}"
 
-@app.route('/swap_performans')
-def swap_performans_page():
+@app.route('/swap_detay')
+def swap_detay_page():
     try:
-        json_path = os.path.join(DATA_PATH, "swap_musteri_performans.json")
+        json_path = os.path.join(DATA_PATH, "swap_listeleme.json")
         if not os.path.exists(json_path):
-            return render_template('swap_performans.html', data=[], server_time=get_server_time())
+            return render_template('swap_detay.html', data=[], server_time=get_server_time())
         df = pd.read_json(json_path, orient="split")
         df.columns = [str(c).strip() for c in df.columns]
-        if 'Tarih' in df.columns:
-            df['Tarih'] = pd.to_datetime(df['Tarih'], errors='coerce').dt.strftime('%Y-%m-%d')
-        elif 'TARİH' in df.columns:
-            df.rename(columns={'TARİH': 'Tarih'}, inplace=True)
-            df['Tarih'] = pd.to_datetime(df['Tarih'], errors='coerce').dt.strftime('%Y-%m-%d')
-        for col in ['USD HACİM', 'ORAN', 'GÜN']:
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
-        expected_cols = ['ÇİFT', 'YÖN', 'MÜŞTERİ', 'Tarih', 'USD HACİM', 'ORAN', 'GÜN', 'REFERANS', 'FXPM', 'LOKASYON']
-        for c in expected_cols:
-            if c not in df.columns:
-                df[c] = 0 if c in ['USD HACİM', 'ORAN', 'GÜN'] else ""
-        data = df.to_dict(orient='records')
-        return render_template('swap_performans.html', data=data, server_time=get_server_time())
+        if df.empty:
+            return render_template('swap_detay.html', data=[], server_time=get_server_time())
+
+        def norm_tr(s):
+            tr_map = str.maketrans("İıŞşĞğÜüÖöÇç", "IISSGGUUOOCC")
+            return str(s).strip().translate(tr_map).upper()
+
+        def find_col(candidates):
+            norm_cands = [norm_tr(cand) for cand in candidates]
+            for nc in norm_cands:
+                for c in df.columns:
+                    if norm_tr(c) == nc:
+                        return c
+            for nc in norm_cands:
+                for c in df.columns:
+                    if nc in norm_tr(c):
+                        return c
+            return None
+
+        yakin_col = find_col(['Yakın Vade', 'YAKIN VADE', 'YAKIN_VADE'])
+        uzak_col = find_col(['Uzak Vade', 'UZAK VADE', 'UZAK_VADE'])
+        mus_col = find_col(['Müşteri', 'MÜŞTERİ', 'MUSTERI'])
+        fxpm_col = find_col(['FXPM', 'FX/PM', 'FX_PM', 'FX PM'])
+        cift_col = find_col(['Çift', 'ÇİFT', 'CIFT'])
+        yon_col = find_col(['Yön', 'YÖN', 'YON'])
+        gun_col = find_col(['Gün', 'GÜN', 'GUN'])
+        usd_col = find_col(['USD Karşılığı', 'USD KARŞILIĞI', 'USD KARSILIGI'])
+        oran_col = find_col(['Oran', 'ORAN'])
+
+        def parse_dt_series(series):
+            dt_s = pd.to_datetime(series, errors='coerce')
+            mask = dt_s.isna() & series.notna()
+            if mask.any():
+                dt_s.loc[mask] = pd.to_datetime(series.loc[mask], format='%d.%m.%Y', errors='coerce')
+            mask2 = dt_s.isna() & series.notna()
+            if mask2.any():
+                dt_s.loc[mask2] = pd.to_datetime(series.loc[mask2], format='%d/%m/%Y', errors='coerce')
+            return dt_s
+
+        def parse_num_val(v):
+            if v is None or pd.isna(v) or v == "":
+                return 0.0
+            if isinstance(v, (int, float)):
+                return float(v)
+            s = str(v).strip()
+            if ',' in s and '.' in s:
+                if s.rfind(',') > s.rfind('.'):
+                    s = s.replace('.', '').replace(',', '.')
+                else:
+                    s = s.replace(',', '')
+            elif ',' in s:
+                s = s.replace(',', '.')
+            try:
+                return float(s)
+            except:
+                return 0.0
+
+        yakin_dt = parse_dt_series(df[yakin_col]) if yakin_col else pd.Series(pd.NaT, index=df.index)
+        uzak_dt = parse_dt_series(df[uzak_col]) if uzak_col else pd.Series(pd.NaT, index=df.index)
+
+        one_year_ago = pd.Timestamp(datetime.date.today()) - pd.DateOffset(years=1)
+        keep_mask = (uzak_dt >= one_year_ago) | (yakin_dt >= one_year_ago)
+        df = df.loc[keep_mask].copy()
+        yakin_dt = yakin_dt.loc[keep_mask]
+        uzak_dt = uzak_dt.loc[keep_mask]
+
+        if df.empty:
+            return render_template('swap_detay.html', data=[], server_time=get_server_time())
+
+        out_df = pd.DataFrame(index=df.index)
+        out_df['Yakın Vade'] = yakin_dt.dt.strftime('%Y-%m-%d').fillna("")
+        out_df['Uzak Vade'] = uzak_dt.dt.strftime('%Y-%m-%d').fillna("")
+        out_df['MÜŞTERİ'] = df[mus_col].fillna("").astype(str).str.strip() if mus_col else ""
+        out_df['FXPM'] = df[fxpm_col].fillna("").astype(str).str.strip().str.upper() if fxpm_col else ""
+        out_df['ÇİFT'] = df[cift_col].fillna("").astype(str).str.strip().str.upper() if cift_col else ""
+        out_df['YÖN'] = df[yon_col].fillna("").astype(str).str.strip().str.upper() if yon_col else ""
+        out_df['GÜN'] = df[gun_col].apply(parse_num_val) if gun_col else 0.0
+        out_df['USD Karşılığı'] = df[usd_col].apply(parse_num_val) if usd_col else 0.0
+        out_df['Oran'] = df[oran_col].apply(parse_num_val) if oran_col else 0.0
+
+        data = out_df.to_dict(orient='records')
+        return render_template('swap_detay.html', data=data, server_time=get_server_time())
     except Exception as e:
-        return f"Swap Performans Sayfa Hatası: {str(e)}"
+        return f"Swap Detay Sayfa Hatası: {str(e)}"
 
 @app.route('/teminat_cagrilari')
 def teminat_cagrilari_page():

@@ -38,7 +38,7 @@ PAGES = {
     "/taahhutlu_islemler": "majula_taahhutlu_islemler.html",
     "/taahhutlu_detay": "majula_taahhutlu_detay.html",
     "/sukuk_depo": "majula_sukuk_depo.html",
-    "/swap_performans": "majula_swap_performans.html",
+    "/swap_detay": "majula_swap_detay.html",
     "/teminat_cagrilari": "majula_teminat_cagrilari.html",
     "/teminat_projeksiyon": "majula_teminat_projeksiyon.html",
     "/turev_sihirbazi": "majula_turev_sihirbazi.html",
