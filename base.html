@@ -50,13 +50,13 @@ Veri hatalı yorumlanabilir.</p>
 </a>
 <!-- SWAPLAR Açılır Menüsü -->
 <div class="dropdown" style="display: inline-block;">
-<button class="nav-btn dropdown-toggle {% if request.endpoint in ['swap_listeleme', 'swap_donusleri_page', 'swap_performans_page'] %}active{% endif %}" type="button" id="swapDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+<button class="nav-btn dropdown-toggle {% if request.endpoint in ['swap_listeleme', 'swap_donusleri_page', 'swap_detay_page'] %}active{% endif %}" type="button" id="swapDropdown" data-bs-toggle="dropdown" aria-expanded="false">
                  SWAPLAR
 </button>
 <ul class="dropdown-menu dropdown-menu-dark" aria-labelledby="swapDropdown">
 <li><a class="dropdown-item" href="{{ url_for('swap_listeleme') }}">SWAP LİSTELEME</a></li>
 <li><a class="dropdown-item" href="{{ url_for('swap_donusleri_page') }}">SWAP DÖNÜŞLERİ</a></li>
-<li><a class="dropdown-item" href="{{ url_for('swap_performans_page') }}">SWAP PERFORMANS</a></li>
+<li><a class="dropdown-item" href="{{ url_for('swap_detay_page') }}">DETAY</a></li>
 </ul>
 </div>
 <a href="{{ url_for('cash_flow') }}" style="text-decoration: none;">
@@ -150,3 +150,4 @@ Veri hatalı yorumlanabilir.</p>
 </body>
 </html>
 <!-- EOF templates/base.html -->
+Analyzing parsing validation and interface filtering logic
