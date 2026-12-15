@@ -1,0 +1,1609 @@
+<!-- templates/risk.html -->
+{% extends "base.html" %}
+{% block title %}BOA Dashboard - Risk{% endblock %}
+{% block content %}
+<!-- ECharts Kütüphanesi -->
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  .risk-layout {
+      display: flex;
+      height: calc(100vh - 50px);
+      overflow: hidden;
+      background: #1a1a1a;
+      color: #fff;
+  }
+  .filter-sidebar {
+      width: 250px;
+      padding: 10px;
+      background: #222;
+      border-right: 1px solid #444;
+      overflow-y: auto;
+      flex-shrink: 0;
+  }
+  .risk-main {
+      flex: 1;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+      overflow: hidden;
+  }
+  .chart-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 10px;
+      color: #ccc;
+      flex-shrink: 0;
+  }
+  .legend-inline-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+  }
+  .legend-inline-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+  }
+  .swatch-box {
+      width: 11px;
+      height: 11px;
+      border-radius: 2px;
+      display: inline-block;
+  }
+  .swatch-line {
+      width: 14px;
+      height: 3px;
+      display: inline-block;
+      border-radius: 1px;
+  }
+  .swatch-hatch {
+      width: 12px;
+      height: 11px;
+      display: inline-block;
+      border-radius: 2px;
+      border: 1px solid #ff5252;
+      background: repeating-linear-gradient(
+          -45deg,
+          rgba(255, 82, 82, 0.25),
+          rgba(255, 82, 82, 0.25) 2px,
+          rgba(255, 82, 82, 0.85) 2px,
+          rgba(255, 82, 82, 0.85) 4px
+      );
+  }
+  .chart-notice-badge {
+      font-size: 10px;
+      color: #f1c40f;
+      background: rgba(241, 196, 15, 0.12);
+      border: 1px solid rgba(241, 196, 15, 0.45);
+      padding: 2px 7px;
+      border-radius: 3px;
+  }
+  .chart-panel {
+      flex: 1.35;
+      min-height: 240px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+  }
+  #riskChart {
+      width: 100%;
+      height: 100%;
+      background: #1e1e1e;
+      border: 1px solid #444;
+      border-radius: 4px;
+  }
+  .detail-panel {
+      flex: 1;
+      min-height: 170px;
+      background: #161616;
+      border: 1px solid #444;
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+  }
+  .detail-panel.collapsed {
+      flex: 0 0 auto;
+      min-height: 0;
+  }
+  .detail-panel.collapsed .detail-table-wrap {
+      display: none;
+  }
+  .detail-header {
+      background: #232a2e;
+      border-bottom: 1px solid #444;
+      padding: 5px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex-shrink: 0;
+  }
+  .detail-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      font-weight: bold;
+      color: #f1c40f;
+  }
+  .detail-stat-badge {
+      font-size: 10px;
+      font-weight: normal;
+      color: #ddd;
+      background: #2f3b40;
+      border: 1px solid #4b5d66;
+      padding: 1px 6px;
+      border-radius: 3px;
+  }
+  .detail-stat-badge.breach {
+      color: #ff6b6b;
+      background: rgba(255, 82, 82, 0.14);
+      border-color: #ff5252;
+      font-weight: bold;
+  }
+  .detail-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+  }
+  .detail-mini-btn {
+      background: #333;
+      color: #eee;
+      border: 1px solid #555;
+      border-radius: 3px;
+      padding: 2px 8px;
+      font-size: 10px;
+      cursor: pointer;
+  }
+  .detail-mini-btn:hover {
+      background: #444;
+      border-color: #f1c40f;
+  }
+  .detail-table-wrap {
+      flex: 1;
+      overflow: auto;
+  }
+  .risk-detail-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 11px;
+      white-space: nowrap;
+  }
+  .risk-detail-table thead {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+  }
+  .risk-detail-table thead tr.sort-row th {
+      background: #1f292e;
+      color: #fff;
+      border-right: 1px solid #3c4a52;
+      border-bottom: 1px solid #3c4a52;
+      padding: 5px 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 10px;
+      text-align: left;
+  }
+  .risk-detail-table thead tr.sort-row th.num-col {
+      text-align: right;
+  }
+  .risk-detail-table thead tr.sort-row th:hover {
+      background: #2d3d45;
+      color: #f1c40f;
+  }
+  .risk-detail-table thead tr.filter-row th {
+      background: #171e22;
+      border-right: 1px solid #3c4a52;
+      border-bottom: 2px solid #455a64;
+      padding: 3px 4px;
+  }
+  .risk-col-filter {
+      width: 100%;
+      min-width: 70px;
+      background: #101417;
+      border: 1px solid #455a64;
+      color: #00e676;
+      padding: 2px 5px;
+      font-size: 10px;
+      font-family: 'Consolas', monospace;
+      border-radius: 2px;
+      box-sizing: border-box;
+      outline: none;
+  }
+  .risk-col-filter:focus {
+      border-color: #f1c40f;
+  }
+  .risk-detail-table tbody td {
+      border-right: 1px solid #282f33;
+      border-bottom: 1px solid #282f33;
+      padding: 3px 8px;
+      color: #ddd;
+  }
+  .risk-detail-table tbody td.num-col {
+      text-align: right;
+      font-family: 'Consolas', monospace;
+      font-weight: bold;
+      color: #fff;
+  }
+  .risk-detail-table tbody tr:hover td {
+      background: #262e33;
+  }
+  .risk-detail-table tbody tr.breach-row td {
+      background: rgba(255, 82, 82, 0.12);
+  }
+  .risk-detail-table tbody tr.breach-row:hover td {
+      background: rgba(255, 82, 82, 0.22);
+  }
+  .risk-detail-table tbody td.breach-cell {
+      color: #ff5252 !important;
+      font-weight: bold;
+  }
+  .sort-ico {
+      font-size: 9px;
+      color: #f1c40f;
+      margin-left: 4px;
+  }
+  .calc-select {
+      width: 100%;
+      padding: 4px;
+      background: #333;
+      color: white;
+      border: 1px solid #555;
+      border-radius: 4px;
+      margin-bottom: 12px;
+      font-size: 12px;
+  }
+  .btn-apply {
+      background-color: #2980b9;
+      color: white;
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 4px;
+      text-align: center;
+      margin-bottom: 5px;
+  }
+  .btn-apply:hover { background-color: #1c5980; }
+  .btn-clear {
+      background-color: #c0392b;
+      color: white;
+      border: none;
+      padding: 8px 10px;
+      width: 100%;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+      border-radius: 4px;
+      text-align: center;
+      margin-bottom: 12px;
+  }
+  .btn-clear:hover { background-color: #962d22; }
+  .filter-label-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: bold;
+      color: #ccc;
+      margin-bottom: 5px;
+  }
+  .filter-action-links a {
+      color: #f1c40f;
+      text-decoration: none;
+      font-weight: normal;
+      font-size: 10px;
+  }
+  .filter-action-links a:hover { text-decoration: underline; }
+  .dropdown-toggle-btn {
+      margin-bottom: 5px !important;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+  }
+  .dropdown-search-input {
+      background: transparent;
+      border: none;
+      color: #fff;
+      width: 100%;
+      font-size: 12px;
+      outline: none;
+      padding: 0;
+  }
+  .dropdown-search-input::placeholder {
+      color: #ccc;
+  }
+  .dropdown-container {
+      display: none;
+      border: 1px solid #444;
+      max-height: 170px;
+      overflow-y: auto;
+      background: #2a2a2a;
+      padding: 5px;
+      margin-bottom: 10px;
+      border-radius: 4px;
+  }
+  .breach-only-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #fff;
+      cursor: pointer;
+      background: #2c2426;
+      padding: 6px 8px;
+      border: 1px solid #7f3939;
+      border-radius: 4px;
+      margin-top: 6px;
+      margin-bottom: 12px;
+      user-select: none;
+  }
+</style>
+
+<div class="risk-layout">
+<!-- SOL TARAF: FİLTRELEME ALANI -->
+<div class="filter-sidebar">
+<div class="box-title" style="font-size: 11px; margin-bottom: 12px; border-bottom: 1px solid #555;">FİLTRELER</div>
+
+<!-- 1. AKSİYON BUTONLARI -->
+<button class="btn-apply" onclick="applyFilters()">FİLTREYİ UYGULA</button>
+<button class="btn-clear" onclick="clearAllFilters()">TÜM FİLTRELERİ TEMİZLE</button>
+
+<!-- 2. TARİH FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label" title="Grafik en fazla son 1 yıl aralığını kapsar">Tarih</div>
+<div class="filter-input-row">
+<input type="text" id="filter-tarih-start" placeholder="Başlangıç">
+<button class="date-btn" onclick="openCalendar('filter-tarih-start', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-tarih-start').value='';">X</button>
+</div>
+<div class="filter-input-row">
+<input type="text" id="filter-tarih-end" placeholder="Bitiş">
+<button class="date-btn" onclick="openCalendar('filter-tarih-end', event)">📅</button>
+<button class="clear-btn" onclick="document.getElementById('filter-tarih-end').value='';">X</button>
+</div>
+</div>
+
+<!-- 3. ÜLKE FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>ÜLKE</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-ulke', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-ulke', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-ulke-container')">
+<input type="text" id="ulke-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('ulke-search', 'dd-ulke', 'dd-ulke-container')" onfocus="openFilterDropdown('dd-ulke-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-ulke-container" class="dropdown-container">
+<div id="dd-ulke" class="multi-filter-dropdown"></div>
+</div>
+</div>
+
+<!-- 4. MÜŞTERİ FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>MÜŞTERİ</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-musteri', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-musteri', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-musteri-container')">
+<input type="text" id="musteri-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('musteri-search', 'dd-musteri', 'dd-musteri-container')" onfocus="openFilterDropdown('dd-musteri-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-musteri-container" class="dropdown-container">
+<div id="dd-musteri" class="multi-filter-dropdown"></div>
+</div>
+</div>
+
+<!-- 5. ÜRÜN FİLTRESİ -->
+<div class="filter-block">
+<div class="filter-label-header">
+<span>ÜRÜN</span>
+<span class="filter-action-links">
+<a href="#" onclick="checkAll('dd-urun', true); return false;">Tümü</a> |
+<a href="#" onclick="checkAll('dd-urun', false); return false;">Temizle</a>
+</span>
+</div>
+<div class="calc-select dropdown-toggle-btn" onclick="toggleFilterDropdown('dd-urun-container')">
+<input type="text" id="urun-search" class="dropdown-search-input" placeholder="Seçim Yapınız" oninput="filterChecklist('urun-search', 'dd-urun', 'dd-urun-container')" onfocus="openFilterDropdown('dd-urun-container')" onclick="event.stopPropagation();">
+<span style="font-size:9px; margin-left:4px;">▼</span>
+</div>
+<div id="dd-urun-container" class="dropdown-container">
+<div id="dd-urun" class="multi-filter-dropdown"></div>
+</div>
+</div>
+
+<!-- 6. SADECE AŞIM OLANLARI GÖSTER -->
+<div class="filter-block">
+<label class="breach-only-box" title="İşaretlendiğinde grafikteki barlar ve alttaki detay listesi yalnızca limit aşımı olan kayıtları gösterir.">
+<input type="checkbox" id="onlyBreachesCheckbox" style="cursor: pointer;">
+<span>Sadece Aşım Olanları Göster</span>
+</label>
+</div>
+</div>
+
+<!-- SAĞ TARAF: GRAFİK + ALT DETAY TABLOSU -->
+<div class="risk-main">
+<div class="chart-meta-bar">
+<div class="legend-inline-group">
+<span class="legend-inline-item"><span class="swatch-box" style="background:rgba(41,182,246,0.6); border:1px solid #29b6f6;"></span> Banka Limiti</span>
+<span class="legend-inline-item"><span class="swatch-box" style="background:rgba(255,167,38,0.7); border:1px solid #ffa726;"></span> Banka Riski</span>
+<span class="legend-inline-item"><span class="swatch-box" style="background:rgba(255,82,82,0.75); border:1px solid #ff5252;"></span> Toplam Aşım</span>
+<span class="legend-inline-item"><span style="color:#ff5252; font-weight:bold; font-size:11px;">▲</span> Alt Kırılım Aşımı</span>
+<span class="legend-inline-item country-legend-el"><span class="swatch-line" style="background:#00e676;"></span> Ülke Limiti</span>
+<span class="legend-inline-item country-legend-el"><span class="swatch-line" style="background:#f1c40f;"></span> Ülke Riski</span>
+<span class="legend-inline-item country-legend-el"><span class="swatch-hatch"></span> Ülke Aşımı</span>
+</div>
+<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+<span id="countryHiddenNotice" class="chart-notice-badge" style="display:none;"></span>
+<span id="yearLimitNotice" class="chart-notice-badge" style="display:none;"></span>
+</div>
+</div>
+
+<div class="chart-panel">
+<div id="riskChart"></div>
+</div>
+
+<div class="detail-panel" id="detailPanel">
+<div class="detail-header">
+<div class="detail-header-left">
+<span id="detailDateTitle">DETAY LİSTESİ — Grafikte bir tarihe tıklayın</span>
+<span id="detailCountBadge" class="detail-stat-badge" style="display:none;"></span>
+<span id="detailBreachBadge" class="detail-stat-badge breach" style="display:none;"></span>
+</div>
+<div class="detail-header-actions">
+<button type="button" class="detail-mini-btn" onclick="clearDetailTableFilters()">Tablo Filtrelerini Temizle</button>
+<button type="button" class="detail-mini-btn" id="toggleDetailPanelBtn" onclick="toggleDetailPanel()">Daralt</button>
+</div>
+</div>
+<div class="detail-table-wrap">
+<table class="risk-detail-table" id="riskDetailTable">
+<thead>
+<tr class="sort-row">
+<th onclick="sortDetailTable('musteri')">MÜŞTERİ <span class="sort-ico" id="sort-ico-musteri">↕</span></th>
+<th onclick="sortDetailTable('ulke')">ÜLKE <span class="sort-ico" id="sort-ico-ulke">↕</span></th>
+<th onclick="sortDetailTable('urun')">ÜRÜN <span class="sort-ico" id="sort-ico-urun">↕</span></th>
+<th class="num-col" onclick="sortDetailTable('urunLimiti')">ÜRÜN LİMİTİ (USD) <span class="sort-ico" id="sort-ico-urunLimiti">↕</span></th>
+<th class="num-col" onclick="sortDetailTable('urunRiski')">ÜRÜN RİSKİ (USD) <span class="sort-ico" id="sort-ico-urunRiski">↕</span></th>
+<th class="num-col" onclick="sortDetailTable('ulkeLimiti')">ÜLKE LİMİTİ (USD) <span class="sort-ico" id="sort-ico-ulkeLimiti">↕</span></th>
+<th class="num-col" onclick="sortDetailTable('ulkeRiski')">ÜLKE RİSKİ (USD) <span class="sort-ico" id="sort-ico-ulkeRiski">↕</span></th>
+</tr>
+<tr class="filter-row">
+<th><input type="text" class="risk-col-filter" id="tf-musteri" placeholder="Ara..." oninput="renderDetailTableBody()"></th>
+<th><input type="text" class="risk-col-filter" id="tf-ulke" placeholder="Ara..." oninput="renderDetailTableBody()"></th>
+<th><input type="text" class="risk-col-filter" id="tf-urun" placeholder="Ara..." oninput="renderDetailTableBody()"></th>
+<th><input type="text" class="risk-col-filter" id="tf-urunLimiti" placeholder="Örn: >1000000" oninput="renderDetailTableBody()"></th>
+<th><input type="text" class="risk-col-filter" id="tf-urunRiski" placeholder="Örn: >0" oninput="renderDetailTableBody()"></th>
+<th><input type="text" class="risk-col-filter" id="tf-ulkeLimiti" placeholder="Örn: >0" oninput="renderDetailTableBody()"></th>
+<th><input type="text" class="risk-col-filter" id="tf-ulkeRiski" placeholder="Örn: >0" oninput="renderDetailTableBody()"></th>
+</tr>
+</thead>
+<tbody id="riskDetailTbody">
+<tr><td colspan="7" style="text-align:center; color:#888; padding:24px;">Detayları görüntülemek için grafikte herhangi bir tarihe tıklayın.</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+
+<!-- Takvim Modalı -->
+<div id="calendarModal" style="display: none; position: absolute; background: #2d2d2d; border: 2px solid #f1c40f; padding: 10px; z-index: 2000; width: 230px; box-shadow: 0 0 20px #000; border-radius: 4px;">
+<span id="calCloseBtn" style="position: absolute; top: 4px; right: 12px; color: #fff; font-size: 22px; cursor: pointer; font-weight: bold; line-height: 1;" onclick="document.getElementById('calendarModal').style.display='none'">&times;</span>
+<div class="calendar-nav" style="display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 15px;">
+<select id="yearSelect" class="year-selector" onchange="changeMonth(0)" style="background: #444; color: white; border: 1px solid #555; padding: 3px 10px; border-radius: 4px; width: 80%; font-size: 12px;"></select>
+<div class="month-nav" style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
+<button type="button" onclick="changeMonth(-1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10094;</button>
+<div id="calendarTitle" style="font-weight: bold; color: #fff; min-width: 100px; text-align: center; font-size: 12px;"></div>
+<button type="button" onclick="changeMonth(1)" style="background: none; border: none; color: #00ff00; font-size: 20px; cursor: pointer; padding: 0 10px;">&#10095;</button>
+</div>
+</div>
+<div class="calendar-grid" id="calendarGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px;"></div>
+<button class="today-bottom-btn" type="button" onclick="setToday()" style="width: 100%; margin-top: 15px; background: #444; color: white; border: none; padding: 8px; cursor: pointer; border-radius: 4px; font-size: 12px;">Bugün</button>
+</div>
+
+<script>
+const riskData = {{ risk_data | tojson | safe }};
+const DEFAULT_COUNTRY_ID = "65";
+
+const datesArr = riskData.dates || [];
+const numDays = datesArr.length;
+const countriesArr = riskData.countries || [];
+const customersArr = riskData.customers || [];
+const productsArr = riskData.products || [];
+const countryLimitChanges = riskData.countryLimitChanges || {};
+const bankLimitSegments = riskData.bankLimits || [];
+const bankRiskRecords = riskData.bankRisks || [];
+
+// Ön hesaplı indeksler
+const countryLimitByDay = [];   // countryLimitByDay[cIdx] = Float64Array(numDays)
+const countryRiskByDay = [];    // countryRiskByDay[cIdx] = Float64Array(numDays)
+const bankLimitMapByPair = new Map(); // (mIdx * P + pIdx) -> [[sDay, eDay, limVal, cIdx], ...]
+const risksByDay = Array.from({ length: numDays }, () => []);
+const P_COUNT = Math.max(1, productsArr.length);
+
+let myChart = null;
+let redHatchPattern = null;
+let currentFilterCtx = null;
+let selectedDayIdx = null;
+let detailRowsRaw = [];
+let detailSort = { col: null, dir: 'desc' };
+let showHatchEnabled = true;
+
+function buildRedHatchPattern() {
+    const c = document.createElement('canvas');
+    c.width = 10;
+    c.height = 10;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(255, 59, 48, 0.22)';
+    ctx.fillRect(0, 0, 10, 10);
+    ctx.strokeStyle = 'rgba(255, 82, 82, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-2, 10);
+    ctx.lineTo(10, -2);
+    ctx.moveTo(0, 12);
+    ctx.lineTo(12, 0);
+    ctx.stroke();
+    return { image: c, repeat: 'repeat' };
+}
+
+function escapeHtml(str) {
+    return String(str === undefined || str === null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function formatNumberTR(val, dec = 0) {
+    if (val === null || val === undefined || isNaN(val)) return '0';
+    return Number(val).toLocaleString('tr-TR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+
+function formatISOToTR(isoStr) {
+    if (!isoStr) return '';
+    const p = isoStr.split('-');
+    if (p.length !== 3) return isoStr;
+    return `${p[2]}/${p[1]}/${p[0]}`;
+}
+
+function parseInputDateISO(str) {
+    if (!str) return null;
+    const clean = String(str).trim().split(' ')[0].split('T')[0];
+    const p = clean.split(/[\/\.\-]/);
+    if (p.length !== 3) return null;
+    let y, m, d;
+    if (p[0].length === 4) {
+        y = Number(p[0]); m = Number(p[1]); d = Number(p[2]);
+    } else {
+        d = Number(p[0]); m = Number(p[1]); y = Number(p[2]);
+    }
+    if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function precomputeIndexes() {
+    for (let c = 0; c < countriesArr.length; c++) {
+        const limArr = new Float64Array(numDays);
+        const pts = countryLimitChanges[String(c)] || [];
+        for (let i = 0; i < pts.length; i++) {
+            const startD = Math.max(0, pts[i][0]);
+            const val = pts[i][1];
+            const nextD = (i + 1 < pts.length) ? Math.min(numDays, pts[i + 1][0]) : numDays;
+            for (let d = startD; d < nextD; d++) {
+                limArr[d] = val;
+            }
+        }
+        countryLimitByDay.push(limArr);
+        countryRiskByDay.push(new Float64Array(numDays));
+    }
+
+    for (let i = 0; i < bankLimitSegments.length; i++) {
+        const seg = bankLimitSegments[i];
+        const mIdx = seg[0], pIdx = seg[1], cIdx = seg[2], sDay = seg[3], eDay = seg[4], limVal = seg[5];
+        const key = mIdx * P_COUNT + pIdx;
+        if (!bankLimitMapByPair.has(key)) bankLimitMapByPair.set(key, []);
+        bankLimitMapByPair.get(key).push([sDay, eDay, limVal, cIdx]);
+    }
+
+    for (let i = 0; i < bankRiskRecords.length; i++) {
+        const rec = bankRiskRecords[i];
+        const dIdx = rec[0], mIdx = rec[1], pIdx = rec[2], cIdx = rec[3], rVal = rec[4];
+        if (dIdx >= 0 && dIdx < numDays) {
+            risksByDay[dIdx].push([mIdx, pIdx, cIdx, rVal]);
+            if (cIdx >= 0 && cIdx < countryRiskByDay.length) {
+                countryRiskByDay[cIdx][dIdx] += rVal;
+            }
+        }
+    }
+}
+
+function getBankLimitOnDay(mIdx, pIdx, dayIdx) {
+    const segs = bankLimitMapByPair.get(mIdx * P_COUNT + pIdx);
+    if (!segs) return 0;
+    for (let i = 0; i < segs.length; i++) {
+        if (dayIdx >= segs[i][0] && dayIdx < segs[i][1]) {
+            return segs[i][2];
+        }
+    }
+    return 0;
+}
+
+function setDefaultDates() {
+    let dEnd = new Date();
+    if (datesArr.length > 0) {
+        const p = datesArr[datesArr.length - 1].split('-');
+        dEnd = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    }
+    let dStart = new Date(dEnd.getTime());
+    dStart.setMonth(dStart.getMonth() - 3);
+
+    document.getElementById('filter-tarih-start').value =
+        String(dStart.getDate()).padStart(2, '0') + '/' +
+        String(dStart.getMonth() + 1).padStart(2, '0') + '/' +
+        dStart.getFullYear();
+
+    document.getElementById('filter-tarih-end').value =
+        String(dEnd.getDate()).padStart(2, '0') + '/' +
+        String(dEnd.getMonth() + 1).padStart(2, '0') + '/' +
+        dEnd.getFullYear();
+}
+
+function setDefaultCountrySelection() {
+    const cbs = Array.from(document.querySelectorAll('#dd-ulke input[type="checkbox"]'));
+    const hasABD = cbs.some(cb => cb.dataset.cid === DEFAULT_COUNTRY_ID);
+    cbs.forEach(cb => {
+        cb.checked = hasABD ? (cb.dataset.cid === DEFAULT_COUNTRY_ID) : true;
+    });
+}
+
+function checkAll(id, state) {
+    document.querySelectorAll(`#${id} input[type="checkbox"]`).forEach(cb => cb.checked = state);
+}
+
+function openFilterDropdown(id) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'block';
+}
+
+function toggleFilterDropdown(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';
+}
+
+function filterChecklist(inputId, listId, containerId) {
+    const input = document.getElementById(inputId);
+    const q = input ? input.value.toLocaleLowerCase('tr-TR').trim() : '';
+    openFilterDropdown(containerId);
+    document.querySelectorAll(`#${listId} label`).forEach(lbl => {
+        const txt = lbl.textContent.toLocaleLowerCase('tr-TR');
+        lbl.style.display = txt.includes(q) ? 'block' : 'none';
+    });
+}
+
+function clearAllFilters() {
+    setDefaultDates();
+    ['ulke-search', 'musteri-search', 'urun-search'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    ['dd-ulke', 'dd-musteri', 'dd-urun'].forEach(id => {
+        document.querySelectorAll(`#${id} label`).forEach(lbl => lbl.style.display = 'block');
+    });
+    setDefaultCountrySelection();
+    checkAll('dd-musteri', true);
+    checkAll('dd-urun', true);
+    document.getElementById('onlyBreachesCheckbox').checked = false;
+    document.querySelectorAll('.dropdown-container').forEach(el => el.style.display = 'none');
+    applyFilters();
+}
+
+function toggleDetailPanel() {
+    const panel = document.getElementById('detailPanel');
+    const btn = document.getElementById('toggleDetailPanelBtn');
+    if (!panel) return;
+    panel.classList.toggle('collapsed');
+    if (btn) btn.innerText = panel.classList.contains('collapsed') ? 'Genişlet' : 'Daralt';
+    setTimeout(() => { if (myChart) myChart.resize(); }, 50);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    precomputeIndexes();
+    redHatchPattern = buildRedHatchPattern();
+    myChart = echarts.init(document.getElementById('riskChart'), 'dark');
+
+    if (typeof onFieldChange === 'function') {
+        const originalOnFieldChange = onFieldChange;
+        onFieldChange = function(id) {
+            originalOnFieldChange(id);
+        };
+    }
+
+    document.querySelectorAll('.date-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const yearSelect = document.getElementById('yearSelect');
+            if (yearSelect) {
+                const currentYear = new Date().getFullYear();
+                if (yearSelect.options.length === 0 || parseInt(yearSelect.options[0].value) > currentYear - 2) {
+                    let selectedVal = yearSelect.value;
+                    yearSelect.innerHTML = '';
+                    for (let i = currentYear - 5; i <= currentYear + 5; i++) {
+                        let opt = document.createElement('option');
+                        opt.value = i;
+                        opt.innerText = i;
+                        if (i == selectedVal) opt.selected = true;
+                        yearSelect.appendChild(opt);
+                    }
+                    if (!selectedVal) yearSelect.value = currentYear;
+                }
+            }
+        });
+    });
+
+    // ÜLKE dropdown
+    let uHtml = '';
+    countriesArr.forEach((c, idx) => {
+        const label = c.id ? `${c.name} (${c.id})` : c.name;
+        uHtml += `<label title="${escapeHtml(label)}" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${idx}" data-cid="${escapeHtml(c.id)}" style="margin-right:6px;"> ${escapeHtml(c.name)}</label>`;
+    });
+    document.getElementById('dd-ulke').innerHTML = uHtml;
+    setDefaultCountrySelection();
+
+    // MÜŞTERİ dropdown
+    let mHtml = '';
+    customersArr.forEach((m, idx) => {
+        const disp = m.name.length > 30 ? m.name.substring(0, 30) + '…' : m.name;
+        mHtml += `<label title="${escapeHtml(m.name)} (${escapeHtml(m.acc)})" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${idx}" checked style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
+    });
+    document.getElementById('dd-musteri').innerHTML = mHtml;
+
+    // ÜRÜN dropdown
+    let pHtml = '';
+    productsArr.forEach((p, idx) => {
+        const disp = p.name.length > 30 ? p.name.substring(0, 30) + '…' : p.name;
+        pHtml += `<label title="${escapeHtml(p.name)} (${escapeHtml(p.code)})" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${idx}" checked style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
+    });
+    document.getElementById('dd-urun').innerHTML = pHtml;
+
+    // Grafikte herhangi bir noktaya / tarih sütununa tıklama
+    myChart.getZr().on('click', function(params) {
+        if (!currentFilterCtx || currentFilterCtx.visibleDays.length === 0) return;
+        const px = [params.offsetX, params.offsetY];
+        if (!myChart.containPixel('grid', px)) return;
+        const pt = myChart.convertFromPixel({ seriesIndex: 0 }, px);
+        if (!pt || pt[0] === undefined || pt[0] === null) return;
+        const xIdx = Math.round(pt[0]);
+        if (xIdx >= 0 && xIdx < currentFilterCtx.visibleDays.length) {
+            const clickedDayIdx = currentFilterCtx.visibleDays[xIdx];
+            selectDateAndRenderDetail(clickedDayIdx, xIdx);
+        }
+    });
+
+    // Ülke Limiti / Ülke Riski legend ile gizlenirse taralı alanı da senkronize et
+    myChart.on('legendselectchanged', function(params) {
+        const sel = params.selected || {};
+        const wantHatch = (sel['Ülke Limiti'] !== false) && (sel['Ülke Riski'] !== false);
+        if (wantHatch !== showHatchEnabled) {
+            showHatchEnabled = wantHatch;
+            if (currentFilterCtx) {
+                renderChart(currentFilterCtx);
+            }
+        }
+    });
+
+    window.addEventListener('resize', function() {
+        if (myChart) myChart.resize();
+    });
+
+    setDefaultDates();
+    applyFilters();
+});
+
+function findDateIndexStart(isoStr) {
+    if (!isoStr || numDays === 0) return { idx: 0, clamped: false };
+    if (isoStr < datesArr[0]) return { idx: 0, clamped: true };
+    if (isoStr > datesArr[numDays - 1]) return { idx: numDays - 1, clamped: false };
+    for (let i = 0; i < numDays; i++) {
+        if (datesArr[i] >= isoStr) return { idx: i, clamped: false };
+    }
+    return { idx: numDays - 1, clamped: false };
+}
+
+function findDateIndexEnd(isoStr) {
+    if (!isoStr || numDays === 0) return numDays - 1;
+    if (isoStr >= datesArr[numDays - 1]) return numDays - 1;
+    if (isoStr < datesArr[0]) return 0;
+    for (let i = numDays - 1; i >= 0; i--) {
+        if (datesArr[i] <= isoStr) return i;
+    }
+    return 0;
+}
+
+function applyFilters() {
+    if (numDays === 0) {
+        myChart.clear();
+        return;
+    }
+
+    const startISO = parseInputDateISO(document.getElementById('filter-tarih-start').value);
+    const endISO = parseInputDateISO(document.getElementById('filter-tarih-end').value);
+
+    const startRes = findDateIndexStart(startISO);
+    let startIdx = startRes.idx;
+    let endIdx = findDateIndexEnd(endISO);
+    if (endIdx < startIdx) endIdx = startIdx;
+
+    const yearNotice = document.getElementById('yearLimitNotice');
+    if (yearNotice) {
+        if (startRes.clamped) {
+            yearNotice.innerText = `Grafik limiti: En erken ${formatISOToTR(datesArr[0])} (Son 1 yıl)`;
+            yearNotice.style.display = 'inline-block';
+        } else {
+            yearNotice.style.display = 'none';
+        }
+    }
+
+    const getIdxSet = (id) => new Set(
+        Array.from(document.querySelectorAll(`#${id} input:checked`)).map(cb => Number(cb.value))
+    );
+
+    const selCountries = getIdxSet('dd-ulke');
+    const selCustomers = getIdxSet('dd-musteri');
+    const selProducts = getIdxSet('dd-urun');
+    const onlyBreaches = document.getElementById('onlyBreachesCheckbox').checked;
+
+    const allCustomersSelected = (customersArr.length === 0 || selCustomers.size === customersArr.length);
+    const allProductsSelected = (productsArr.length === 0 || selProducts.size === productsArr.length);
+    const showCountryAxis = allCustomersSelected && allProductsSelected;
+
+    const countryNotice = document.getElementById('countryHiddenNotice');
+    if (countryNotice) {
+        if (!showCountryAxis) {
+            countryNotice.innerText = 'Müşteri veya Ürün filtresi uygulandığı için Ülke Limit/Risk ekseni gizlendi.';
+            countryNotice.style.display = 'inline-block';
+        } else {
+            countryNotice.style.display = 'none';
+        }
+    }
+    document.querySelectorAll('.country-legend-el').forEach(el => {
+        el.style.display = showCountryAxis ? 'inline-flex' : 'none';
+    });
+
+    const visibleDays = [];
+    const xLabels = [];
+    for (let d = startIdx; d <= endIdx; d++) {
+        visibleDays.push(d);
+        xLabels.push(formatISOToTR(datesArr[d]));
+    }
+    const len = visibleDays.length;
+
+    const bankLimitSeries = new Float64Array(len);
+    const bankRiskSeries = new Float64Array(len);
+    const hiddenBankBreaches = Array.from({ length: len }, () => []);
+
+    const countryLimitSeries = new Float64Array(len);
+    const countryRiskSeries = new Float64Array(len);
+    const hiddenCountryBreaches = Array.from({ length: len }, () => []);
+
+    // 1. Banka Limitleri (normal modda filtrelenen tüm segmentlerin toplamı)
+    if (!onlyBreaches) {
+        for (let i = 0; i < bankLimitSegments.length; i++) {
+            const seg = bankLimitSegments[i];
+            const mIdx = seg[0], pIdx = seg[1], cIdx = seg[2], sDay = seg[3], eDay = seg[4], limVal = seg[5];
+            if (!selCountries.has(cIdx) || !selCustomers.has(mIdx) || !selProducts.has(pIdx)) continue;
+            const a = Math.max(sDay, startIdx);
+            const b = Math.min(eDay - 1, endIdx);
+            if (a > b) continue;
+            for (let d = a; d <= b; d++) {
+                bankLimitSeries[d - startIdx] += limVal;
+            }
+        }
+    }
+
+    // 2. Banka Riskleri & Alt Kırılım (Gizli) Aşım Tespiti
+    for (let rel = 0; rel < len; rel++) {
+        const d = visibleDays[rel];
+        const dayRisks = risksByDay[d];
+        for (let j = 0; j < dayRisks.length; j++) {
+            const rec = dayRisks[j];
+            const mIdx = rec[0], pIdx = rec[1], cIdx = rec[2], rVal = rec[3];
+            if (!selCountries.has(cIdx) || !selCustomers.has(mIdx) || !selProducts.has(pIdx)) continue;
+
+            const lVal = getBankLimitOnDay(mIdx, pIdx, d);
+            const isBreach = (rVal > lVal && rVal > 0);
+
+            if (onlyBreaches) {
+                if (isBreach) {
+                    bankLimitSeries[rel] += lVal;
+                    bankRiskSeries[rel] += rVal;
+                    hiddenBankBreaches[rel].push({
+                        mIdx, pIdx, cIdx, limit: lVal, risk: rVal, excess: rVal - lVal
+                    });
+                }
+            } else {
+                bankRiskSeries[rel] += rVal;
+                if (isBreach) {
+                    hiddenBankBreaches[rel].push({
+                        mIdx, pIdx, cIdx, limit: lVal, risk: rVal, excess: rVal - lVal
+                    });
+                }
+            }
+        }
+        if (hiddenBankBreaches[rel].length > 1) {
+            hiddenBankBreaches[rel].sort((a, b) => b.excess - a.excess);
+        }
+    }
+
+    // 3. Ülke Limit & Risk Serileri (Sadece müşteri ve ürün filtresi uygulanmadığında)
+    if (showCountryAxis) {
+        const selCountryList = Array.from(selCountries);
+        for (let rel = 0; rel < len; rel++) {
+            const d = visibleDays[rel];
+            let sumLim = 0;
+            let sumRisk = 0;
+            for (let k = 0; k < selCountryList.length; k++) {
+                const cIdx = selCountryList[k];
+                const cLim = countryLimitByDay[cIdx] ? countryLimitByDay[cIdx][d] : 0;
+                const cRisk = countryRiskByDay[cIdx] ? countryRiskByDay[cIdx][d] : 0;
+                const cBreach = (cRisk > cLim && cRisk > 0);
+                if (cBreach) {
+                    hiddenCountryBreaches[rel].push({
+                        cIdx, limit: cLim, risk: cRisk, excess: cRisk - cLim
+                    });
+                }
+                sumLim += cLim;
+                sumRisk += cRisk;
+            }
+            countryLimitSeries[rel] = sumLim;
+            countryRiskSeries[rel] = sumRisk;
+            if (hiddenCountryBreaches[rel].length > 1) {
+                hiddenCountryBreaches[rel].sort((a, b) => b.excess - a.excess);
+            }
+        }
+    }
+
+    showHatchEnabled = true;
+
+    currentFilterCtx = {
+        startIdx,
+        endIdx,
+        visibleDays,
+        xLabels,
+        selCountries,
+        selCustomers,
+        selProducts,
+        onlyBreaches,
+        showCountryAxis,
+        bankLimitSeries,
+        bankRiskSeries,
+        hiddenBankBreaches,
+        countryLimitSeries,
+        countryRiskSeries,
+        hiddenCountryBreaches
+    };
+
+    // Seçili tarih mevcut aralıkta kalıyorsa koru; değilse temizle
+    if (selectedDayIdx !== null && (selectedDayIdx < startIdx || selectedDayIdx > endIdx)) {
+        selectedDayIdx = null;
+        resetDetailTablePlaceholder();
+    }
+
+    renderChart(currentFilterCtx);
+
+    if (selectedDayIdx !== null) {
+        renderDetailForDay(selectedDayIdx);
+    }
+}
+
+function renderChart(ctx) {
+    const len = ctx.visibleDays.length;
+    const bankLimitData = [];
+    const bankRiskData = [];
+    const hiddenBreachMarkers = [];
+    const countryHiddenMarkers = [];
+
+    for (let i = 0; i < len; i++) {
+        const bLim = ctx.bankLimitSeries[i];
+        const bRisk = ctx.bankRiskSeries[i];
+        const isTotalBankBreach = (bRisk > bLim && bRisk > 0);
+        const subBreaches = ctx.hiddenBankBreaches[i];
+
+        bankLimitData.push({
+            value: Number(bLim.toFixed(2)),
+            itemStyle: isTotalBankBreach
+                ? { color: 'rgba(255, 82, 82, 0.72)', borderColor: '#ff5252', borderWidth: 1 }
+                : { color: 'rgba(41, 182, 246, 0.55)', borderColor: '#29b6f6', borderWidth: 1 }
+        });
+
+        bankRiskData.push({
+            value: Number(bRisk.toFixed(2)),
+            itemStyle: isTotalBankBreach
+                ? { color: 'rgba(255, 82, 82, 0.90)', borderColor: '#ff1744', borderWidth: 1 }
+                : { color: 'rgba(255, 167, 38, 0.68)', borderColor: '#ffa726', borderWidth: 1 }
+        });
+
+        // Toplamda aşım yok ama alt kırılımda gizli aşım varsa uyarı işareti koy
+        if (!isTotalBankBreach && subBreaches.length > 0) {
+            const markerY = Math.max(bLim, bRisk);
+            hiddenBreachMarkers.push({
+                value: [i, Number(markerY.toFixed(2)), subBreaches.length]
+            });
+        }
+
+        if (ctx.showCountryAxis) {
+            const cLim = ctx.countryLimitSeries[i];
+            const cRisk = ctx.countryRiskSeries[i];
+            const isTotalCountryBreach = (cRisk > cLim && cRisk > 0);
+            if (!isTotalCountryBreach && ctx.hiddenCountryBreaches[i].length > 0) {
+                countryHiddenMarkers.push({
+                    value: [i, Number(cRisk.toFixed(2)), ctx.hiddenCountryBreaches[i].length]
+                });
+            }
+        }
+    }
+
+    const markLineObj = (selectedDayIdx !== null && selectedDayIdx >= ctx.startIdx && selectedDayIdx <= ctx.endIdx)
+        ? {
+            silent: true,
+            symbol: ['none', 'none'],
+            animation: false,
+            lineStyle: { color: '#4dd0e1', type: 'dashed', width: 1.5 },
+            label: { show: false },
+            data: [{ xAxis: selectedDayIdx - ctx.startIdx }]
+        }
+        : undefined;
+
+    const series = [
+        {
+            name: 'Banka Limiti',
+            type: 'bar',
+            yAxisIndex: 0,
+            barMaxWidth: 20,
+            barGap: '10%',
+            z: 2,
+            data: bankLimitData,
+            markLine: markLineObj
+        },
+        {
+            name: 'Banka Riski',
+            type: 'bar',
+            yAxisIndex: 0,
+            barMaxWidth: 20,
+            z: 2,
+            data: bankRiskData
+        },
+        {
+            name: 'Alt Kırılım Aşımı',
+            type: 'scatter',
+            yAxisIndex: 0,
+            symbol: 'triangle',
+            symbolSize: 12,
+            symbolOffset: [0, -10],
+            itemStyle: {
+                color: '#ff5252',
+                borderColor: '#ffffff',
+                borderWidth: 1
+            },
+            label: {
+                show: true,
+                position: 'top',
+                distance: 2,
+                color: '#ff8a80',
+                fontSize: 9,
+                fontWeight: 'bold',
+                formatter: (p) => (p.value && p.value[2] ? String(p.value[2]) : '')
+            },
+            z: 6,
+            data: hiddenBreachMarkers
+        }
+    ];
+
+    const legendData = ['Banka Limiti', 'Banka Riski', 'Alt Kırılım Aşımı'];
+
+    if (ctx.showCountryAxis) {
+        const cLimArr = Array.from(ctx.countryLimitSeries).map(v => Number(v.toFixed(2)));
+        const cRiskArr = Array.from(ctx.countryRiskSeries).map(v => Number(v.toFixed(2)));
+
+        // Kesişim ve Ülke Riski > Ülke Limiti alanlarını kırmızı taralı çizen custom seri
+        if (showHatchEnabled && len >= 2) {
+            const segIndices = [];
+            for (let i = 0; i < len - 1; i++) {
+                const d0 = cRiskArr[i] - cLimArr[i];
+                const d1 = cRiskArr[i + 1] - cLimArr[i + 1];
+                if (d0 > 0 || d1 > 0) {
+                    segIndices.push(i);
+                }
+            }
+
+            series.push({
+                name: '__country_breach_hatch__',
+                type: 'custom',
+                yAxisIndex: 1,
+                silent: true,
+                clip: true,
+                z: 3,
+                renderItem: function(params, api) {
+                    const i = api.value(0);
+                    if (i === undefined || i === null || i + 1 >= len) return null;
+                    const L0 = cLimArr[i], R0 = cRiskArr[i];
+                    const L1 = cLimArr[i + 1], R1 = cRiskArr[i + 1];
+                    const diff0 = R0 - L0;
+                    const diff1 = R1 - L1;
+                    if (diff0 <= 0 && diff1 <= 0) return null;
+
+                    const pR0 = api.coord([i, R0]);
+                    const pL0 = api.coord([i, L0]);
+                    const pR1 = api.coord([i + 1, R1]);
+                    const pL1 = api.coord([i + 1, L1]);
+
+                    let pts = null;
+                    if (diff0 >= 0 && diff1 >= 0) {
+                        pts = [pR0, pR1, pL1, pL0];
+                    } else if (diff0 < 0 && diff1 > 0) {
+                        const denom = (R1 - R0) - (L1 - L0);
+                        if (Math.abs(denom) < 1e-12) return null;
+                        const t = (L0 - R0) / denom;
+                        const yCross = L0 + t * (L1 - L0);
+                        const pxCross = pL0[0] + t * (pL1[0] - pL0[0]);
+                        const pyCross = api.coord([i, yCross])[1];
+                        pts = [[pxCross, pyCross], pR1, pL1];
+                    } else if (diff0 > 0 && diff1 < 0) {
+                        const denom = (L1 - L0) - (R1 - R0);
+                        if (Math.abs(denom) < 1e-12) return null;
+                        const t = (R0 - L0) / denom;
+                        const yCross = L0 + t * (L1 - L0);
+                        const pxCross = pL0[0] + t * (pL1[0] - pL0[0]);
+                        const pyCross = api.coord([i, yCross])[1];
+                        pts = [pR0, [pxCross, pyCross], pL0];
+                    }
+                    if (!pts) return null;
+                    return {
+                        type: 'polygon',
+                        shape: { points: pts },
+                        style: {
+                            fill: redHatchPattern,
+                            stroke: 'none'
+                        }
+                    };
+                },
+                data: segIndices
+            });
+        }
+
+        series.push({
+            name: 'Ülke Limiti',
+            type: 'line',
+            yAxisIndex: 1,
+            smooth: false,
+            showSymbol: false,
+            symbolSize: 5,
+            itemStyle: { color: '#00e676' },
+            lineStyle: { width: 2, color: '#00e676' },
+            z: 4,
+            data: cLimArr
+        });
+
+        series.push({
+            name: 'Ülke Riski',
+            type: 'line',
+            yAxisIndex: 1,
+            smooth: false,
+            showSymbol: false,
+            symbolSize: 5,
+            itemStyle: { color: '#f1c40f' },
+            lineStyle: { width: 2, color: '#f1c40f' },
+            z: 5,
+            data: cRiskArr
+        });
+
+        if (countryHiddenMarkers.length > 0) {
+            series.push({
+                name: 'Gizli Ülke Aşımı',
+                type: 'scatter',
+                yAxisIndex: 1,
+                symbol: 'diamond',
+                symbolSize: 10,
+                itemStyle: {
+                    color: '#ff1744',
+                    borderColor: '#f1c40f',
+                    borderWidth: 1.5
+                },
+                z: 6,
+                data: countryHiddenMarkers
+            });
+            legendData.push('Ülke Limiti', 'Ülke Riski', 'Gizli Ülke Aşımı');
+        } else {
+            legendData.push('Ülke Limiti', 'Ülke Riski');
+        }
+    }
+
+    const option = {
+        backgroundColor: '#1e1e1e',
+        tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'cross' },
+            backgroundColor: 'rgba(20, 25, 29, 0.96)',
+            borderColor: '#f1c40f',
+            textStyle: { color: '#eee', fontSize: 11 },
+            formatter: function(params) {
+                if (!params || params.length === 0 || !currentFilterCtx) return '';
+                const idx = params[0].dataIndex;
+                if (idx < 0 || idx >= currentFilterCtx.visibleDays.length) return '';
+
+                const dateLabel = currentFilterCtx.xLabels[idx];
+                const bLim = currentFilterCtx.bankLimitSeries[idx];
+                const bRisk = currentFilterCtx.bankRiskSeries[idx];
+                const isTotalB = (bRisk > bLim && bRisk > 0);
+                const subList = currentFilterCtx.hiddenBankBreaches[idx] || [];
+
+                let html = `<div style="font-weight:bold; color:#f1c40f; border-bottom:1px solid #444; padding-bottom:3px; margin-bottom:5px;">${escapeHtml(dateLabel)}</div>`;
+                html += `<div><span style="color:#29b6f6;">●</span> Banka Limiti: <b>${formatNumberTR(bLim, 0)} USD</b></div>`;
+                html += `<div style="color:${isTotalB ? '#ff5252' : '#ffa726'};">● Banka Riski: <b>${formatNumberTR(bRisk, 0)} USD</b>${isTotalB ? ` (AŞIM: +${formatNumberTR(bRisk - bLim, 0)})` : ''}</div>`;
+
+                if (subList.length > 0) {
+                    const totalExcess = subList.reduce((acc, x) => acc + x.excess, 0);
+                    html += `<div style="margin-top:5px; padding:4px 6px; background:rgba(255,82,82,0.14); border-left:2px solid #ff5252; border-radius:2px;">`;
+                    html += `<div style="color:#ff8a80; font-weight:bold; font-size:10px;">⚠️ Alt Kırılım Aşımı: ${subList.length} kayıt (+${formatNumberTR(totalExcess, 0)} USD)</div>`;
+                    const topShow = Math.min(4, subList.length);
+                    for (let k = 0; k < topShow; k++) {
+                        const it = subList[k];
+                        const mName = customersArr[it.mIdx] ? customersArr[it.mIdx].name : '';
+                        const pName = productsArr[it.pIdx] ? productsArr[it.pIdx].name : '';
+                        const shortM = mName.length > 22 ? mName.substring(0, 22) + '…' : mName;
+                        const shortP = pName.length > 16 ? pName.substring(0, 16) + '…' : pName;
+                        html += `<div style="font-size:10px; color:#eee;">• ${escapeHtml(shortM)} / ${escapeHtml(shortP)}: <b style="color:#ff5252;">+${formatNumberTR(it.excess, 0)}</b></div>`;
+                    }
+                    if (subList.length > topShow) {
+                        html += `<div style="font-size:9px; color:#bbb;">... ve ${subList.length - topShow} kayıt daha (detay için tıklayın)</div>`;
+                    }
+                    html += `</div>`;
+                }
+
+                if (currentFilterCtx.showCountryAxis) {
+                    const cLim = currentFilterCtx.countryLimitSeries[idx];
+                    const cRisk = currentFilterCtx.countryRiskSeries[idx];
+                    const isTotalC = (cRisk > cLim && cRisk > 0);
+                    const cSubList = currentFilterCtx.hiddenCountryBreaches[idx] || [];
+
+                    html += `<div style="margin-top:6px; border-top:1px dashed #444; padding-top:5px;">`;
+                    html += `<div><span style="color:#00e676;">―</span> Ülke Limiti: <b>${formatNumberTR(cLim, 0)} USD</b></div>`;
+                    html += `<div style="color:${isTotalC ? '#ff5252' : '#f1c40f'};">― Ülke Riski: <b>${formatNumberTR(cRisk, 0)} USD</b>${isTotalC ? ` (AŞIM: +${formatNumberTR(cRisk - cLim, 0)})` : ''}</div>`;
+
+                    if (cSubList.length > 0 && currentFilterCtx.selCountries.size > 1) {
+                        html += `<div style="font-size:10px; color:#ff8a80; margin-top:2px;">⚠️ Aşım Yapan Ülkeler (${cSubList.length}): `;
+                        html += cSubList.slice(0, 3).map(x => `${escapeHtml(countriesArr[x.cIdx].name)} (+${formatNumberTR(x.excess, 0)})`).join(', ');
+                        if (cSubList.length > 3) html += ` …`;
+                        html += `</div>`;
+                    }
+                    html += `</div>`;
+                }
+
+                html += `<div style="margin-top:5px; font-size:9px; color:#888; text-align:right;">Detay listesi için tarihe tıklayın</div>`;
+                return html;
+            }
+        },
+        legend: {
+            type: 'scroll',
+            top: 6,
+            data: legendData,
+            textStyle: { color: '#ccc', fontSize: 11 }
+        },
+        grid: {
+            left: '3%',
+            right: ctx.showCountryAxis ? '4%' : '3%',
+            top: 42,
+            bottom: 52,
+            containLabel: true
+        },
+        xAxis: {
+            type: 'category',
+            data: ctx.xLabels,
+            boundaryGap: true,
+            splitLine: { show: false },
+            axisLine: { lineStyle: { color: '#888' } },
+            axisLabel: { color: '#ccc', fontSize: 10 }
+        },
+        yAxis: [
+            {
+                type: 'value',
+                name: 'BANKA (USD)',
+                nameTextStyle: { color: '#90caf9', fontSize: 10 },
+                position: 'left',
+                splitLine: { lineStyle: { color: '#333' } },
+                axisLabel: { color: '#ccc', fontSize: 10, formatter: (v) => formatNumberTR(v, 0) }
+            },
+            {
+                type: 'value',
+                name: ctx.showCountryAxis ? 'ÜLKE (USD)' : '',
+                nameTextStyle: { color: '#a5d6a7', fontSize: 10 },
+                show: ctx.showCountryAxis,
+                position: 'right',
+                splitLine: { show: false },
+                axisLabel: { color: '#ccc', fontSize: 10, formatter: (v) => formatNumberTR(v, 0) }
+            }
+        ],
+        dataZoom: [
+            { type: 'inside', start: 0, end: 100 },
+            { type: 'slider', height: 20, bottom: 8, start: 0, end: 100, textStyle: { color: '#fff', fontSize: 10 }, borderColor: '#555' }
+        ],
+        series: series
+    };
+
+    myChart.setOption(option, true);
+}
+
+function selectDateAndRenderDetail(dayIdx, xIdx) {
+    selectedDayIdx = dayIdx;
+    const panel = document.getElementById('detailPanel');
+    if (panel && panel.classList.contains('collapsed')) {
+        toggleDetailPanel();
+    }
+    // Dikey seçili tarih çizgisini güncelle
+    myChart.setOption({
+        series: [{
+            name: 'Banka Limiti',
+            markLine: {
+                silent: true,
+                symbol: ['none', 'none'],
+                animation: false,
+                lineStyle: { color: '#4dd0e1', type: 'dashed', width: 1.5 },
+                label: { show: false },
+                data: [{ xAxis: xIdx }]
+            }
+        }]
+    });
+    renderDetailForDay(dayIdx);
+}
+
+function resetDetailTablePlaceholder() {
+    detailRowsRaw = [];
+    document.getElementById('detailDateTitle').innerText = 'DETAY LİSTESİ — Grafikte bir tarihe tıklayın';
+    document.getElementById('detailCountBadge').style.display = 'none';
+    document.getElementById('detailBreachBadge').style.display = 'none';
+    document.getElementById('riskDetailTbody').innerHTML =
+        '<tr><td colspan="7" style="text-align:center; color:#888; padding:24px;">Detayları görüntülemek için grafikte herhangi bir tarihe tıklayın.</td></tr>';
+}
+
+function renderDetailForDay(dayIdx) {
+    if (!currentFilterCtx || dayIdx === null || dayIdx < 0 || dayIdx >= numDays) return;
+
+    const { selCountries, selCustomers, selProducts, onlyBreaches, showCountryAxis } = currentFilterCtx;
+    const pairMap = new Map(); // (mIdx * P_COUNT + pIdx) -> { mIdx, pIdx, cIdx, urunLimiti, urunRiski }
+
+    // 1. O gün aktif olan banka ürün limitlerini topla
+    for (let i = 0; i < bankLimitSegments.length; i++) {
+        const seg = bankLimitSegments[i];
+        const mIdx = seg[0], pIdx = seg[1], cIdx = seg[2], sDay = seg[3], eDay = seg[4], limVal = seg[5];
+        if (dayIdx < sDay || dayIdx >= eDay) continue;
+        if (!selCountries.has(cIdx) || !selCustomers.has(mIdx) || !selProducts.has(pIdx)) continue;
+        const key = mIdx * P_COUNT + pIdx;
+        pairMap.set(key, { mIdx, pIdx, cIdx, urunLimiti: limVal, urunRiski: 0 });
+    }
+
+    // 2. O günkü banka ürün risklerini birleştir
+    const dayRisks = risksByDay[dayIdx] || [];
+    for (let j = 0; j < dayRisks.length; j++) {
+        const rec = dayRisks[j];
+        const mIdx = rec[0], pIdx = rec[1], cIdx = rec[2], rVal = rec[3];
+        if (!selCountries.has(cIdx) || !selCustomers.has(mIdx) || !selProducts.has(pIdx)) continue;
+        const key = mIdx * P_COUNT + pIdx;
+        if (pairMap.has(key)) {
+            pairMap.get(key).urunRiski += rVal;
+        } else {
+            pairMap.set(key, { mIdx, pIdx, cIdx, urunLimiti: 0, urunRiski: rVal });
+        }
+    }
+
+    const rows = [];
+    pairMap.forEach(item => {
+        if (item.urunLimiti === 0 && item.urunRiski === 0) return;
+        const cObj = countriesArr[item.cIdx] || { id: '', name: 'BİLİNMEYEN' };
+        const mObj = customersArr[item.mIdx] || { acc: '', name: 'BİLİNMEYEN' };
+        const pObj = productsArr[item.pIdx] || { code: '', name: 'BİLİNMEYEN' };
+
+        const uLim = countryLimitByDay[item.cIdx] ? countryLimitByDay[item.cIdx][dayIdx] : 0;
+        const uRisk = countryRiskByDay[item.cIdx] ? countryRiskByDay[item.cIdx][dayIdx] : 0;
+
+        const isProdBreach = (item.urunRiski > item.urunLimiti && item.urunRiski > 0);
+        const isCountryBreach = (uRisk > uLim && uRisk > 0);
+
+        if (onlyBreaches && !isProdBreach && !(showCountryAxis && isCountryBreach)) {
+            return;
+        }
+
+        rows.push({
+            musteri: mObj.name,
+            acc: mObj.acc,
+            ulke: cObj.name,
+            urun: pObj.name,
+            pcode: pObj.code,
+            urunLimiti: item.urunLimiti,
+            urunRiski: item.urunRiski,
+            ulkeLimiti: uLim,
+            ulkeRiski: uRisk,
+            isProdBreach,
+            isCountryBreach
+        });
+    });
+
+    detailRowsRaw = rows;
+    document.getElementById('detailDateTitle').innerText = `DETAY LİSTESİ — SEÇİLİ TARİH: ${formatISOToTR(datesArr[dayIdx])}`;
+    renderDetailTableBody();
+}
+
+function matchNumericFilter(val, rawInput) {
+    const q = String(rawInput || '').trim();
+    if (!q) return true;
+
+    const parseNum = (s) => {
+        let clean = s.trim();
+        if (clean.includes(',') && clean.includes('.')) {
+            if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) clean = clean.replace(/\./g, '').replace(',', '.');
+            else clean = clean.replace(/,/g, '');
+        } else if (clean.includes(',')) {
+            clean = clean.replace(',', '.');
+        }
+        return parseFloat(clean);
+    };
+
+    const opMatch = q.match(/^(>=|<=|!=|>|<|=)\s*(.+)$/);
+    if (opMatch) {
+        const op = opMatch[1];
+        const target = parseNum(opMatch[2]);
+        if (isNaN(target)) return true;
+        if (op === '>') return val > target;
+        if (op === '>=') return val >= target;
+        if (op === '<') return val < target;
+        if (op === '<=') return val <= target;
+        if (op === '=') return Math.abs(val - target) < 0.01;
+        if (op === '!=') return Math.abs(val - target) >= 0.01;
+    }
+
+    const formatted = formatNumberTR(val, 2).toLocaleLowerCase('tr-TR');
+    const plain = String(Math.round(val));
+    const qLow = q.toLocaleLowerCase('tr-TR');
+    return formatted.includes(qLow) || plain.includes(qLow);
+}
+
+function sortDetailTable(col) {
+    if (detailSort.col === col) {
+        detailSort.dir = detailSort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+        detailSort.col = col;
+        detailSort.dir = ['musteri', 'ulke', 'urun'].includes(col) ? 'asc' : 'desc';
+    }
+    updateSortIcons();
+    renderDetailTableBody();
+}
+
+function updateSortIcons() {
+    const cols = ['musteri', 'ulke', 'urun', 'urunLimiti', 'urunRiski', 'ulkeLimiti', 'ulkeRiski'];
+    cols.forEach(c => {
+        const el = document.getElementById('sort-ico-' + c);
+        if (!el) return;
+        if (detailSort.col === c) {
+            el.innerText = detailSort.dir === 'asc' ? '▲' : '▼';
+        } else {
+            el.innerText = '↕';
+        }
+    });
+}
+
+function clearDetailTableFilters() {
+    ['tf-musteri', 'tf-ulke', 'tf-urun', 'tf-urunLimiti', 'tf-urunRiski', 'tf-ulkeLimiti', 'tf-ulkeRiski'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    detailSort = { col: null, dir: 'desc' };
+    updateSortIcons();
+    renderDetailTableBody();
+}
+
+function renderDetailTableBody() {
+    const tbody = document.getElementById('riskDetailTbody');
+    const countBadge = document.getElementById('detailCountBadge');
+    const breachBadge = document.getElementById('detailBreachBadge');
+
+    if (selectedDayIdx === null) {
+        resetDetailTablePlaceholder();
+        return;
+    }
+
+    const fMusteri = (document.getElementById('tf-musteri')?.value || '').toLocaleLowerCase('tr-TR').trim();
+    const fUlke = (document.getElementById('tf-ulke')?.value || '').toLocaleLowerCase('tr-TR').trim();
+    const fUrun = (document.getElementById('tf-urun')?.value || '').toLocaleLowerCase('tr-TR').trim();
+    const fUrunLim = document.getElementById('tf-urunLimiti')?.value || '';
+    const fUrunRisk = document.getElementById('tf-urunRiski')?.value || '';
+    const fUlkeLim = document.getElementById('tf-ulkeLimiti')?.value || '';
+    const fUlkeRisk = document.getElementById('tf-ulkeRiski')?.value || '';
+
+    let filtered = detailRowsRaw.filter(r => {
+        if (fMusteri && !r.musteri.toLocaleLowerCase('tr-TR').includes(fMusteri) && !r.acc.toLocaleLowerCase('tr-TR').includes(fMusteri)) return false;
+        if (fUlke && !r.ulke.toLocaleLowerCase('tr-TR').includes(fUlke)) return false;
+        if (fUrun && !r.urun.toLocaleLowerCase('tr-TR').includes(fUrun) && !r.pcode.toLocaleLowerCase('tr-TR').includes(fUrun)) return false;
+        if (!matchNumericFilter(r.urunLimiti, fUrunLim)) return false;
+        if (!matchNumericFilter(r.urunRiski, fUrunRisk)) return false;
+        if (!matchNumericFilter(r.ulkeLimiti, fUlkeLim)) return false;
+        if (!matchNumericFilter(r.ulkeRiski, fUlkeRisk)) return false;
+        return true;
+    });
+
+    if (detailSort.col) {
+        const col = detailSort.col;
+        const dir = detailSort.dir === 'asc' ? 1 : -1;
+        const isText = ['musteri', 'ulke', 'urun'].includes(col);
+        filtered.sort((a, b) => {
+            if (isText) return String(a[col]).localeCompare(String(b[col]), 'tr-TR') * dir;
+            return (a[col] - b[col]) * dir;
+        });
+    } else {
+        // Varsayılan sıralama: Önce ürün aşımı olanlar (aşım büyüklüğüne göre), sonra riski yüksek olanlar
+        filtered.sort((a, b) => {
+            if (a.isProdBreach !== b.isProdBreach) return a.isProdBreach ? -1 : 1;
+            if (a.isProdBreach && b.isProdBreach) return (b.urunRiski - b.urunLimiti) - (a.urunRiski - a.urunLimiti);
+            return b.urunRiski - a.urunRiski;
+        });
+    }
+
+    const prodBreachCount = filtered.filter(r => r.isProdBreach).length;
+    countBadge.innerText = `${filtered.length} Kayıt`;
+    countBadge.style.display = 'inline-block';
+
+    if (prodBreachCount > 0) {
+        breachBadge.innerText = `⚠️ ${prodBreachCount} Ürün Aşımı`;
+        breachBadge.style.display = 'inline-block';
+    } else {
+        breachBadge.style.display = 'none';
+    }
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888; padding:18px;">Seçili tarihte filtreye uyan kayıt bulunamadı.</td></tr>';
+        return;
+    }
+
+    const htmlParts = [];
+    for (let i = 0; i < filtered.length; i++) {
+        const r = filtered[i];
+        const trClass = r.isProdBreach ? 'breach-row' : '';
+        const prodRiskClass = r.isProdBreach ? 'num-col breach-cell' : 'num-col';
+        const ctryRiskClass = r.isCountryBreach ? 'num-col breach-cell' : 'num-col';
+        const prodTitle = r.isProdBreach ? `Aşım: +${formatNumberTR(r.urunRiski - r.urunLimiti, 2)} USD` : '';
+        const ctryTitle = r.isCountryBreach ? `Ülke Aşımı: +${formatNumberTR(r.ulkeRiski - r.ulkeLimiti, 2)} USD` : '';
+
+        htmlParts.push(`<tr class="${trClass}">
+            <td title="Hesap No: ${escapeHtml(r.acc)}">${escapeHtml(r.musteri)}</td>
+            <td>${escapeHtml(r.ulke)}</td>
+            <td title="Ürün Kodu: ${escapeHtml(r.pcode)}">${escapeHtml(r.urun)}</td>
+            <td class="num-col">${formatNumberTR(r.urunLimiti, 2)}</td>
+            <td class="${prodRiskClass}" title="${escapeHtml(prodTitle)}">${formatNumberTR(r.urunRiski, 2)}</td>
+            <td class="num-col">${formatNumberTR(r.ulkeLimiti, 2)}</td>
+            <td class="${ctryRiskClass}" title="${escapeHtml(ctryTitle)}">${formatNumberTR(r.ulkeRiski, 2)}</td>
+        </tr>`);
+    }
+    tbody.innerHTML = htmlParts.join('');
+}
+</script>
+{% endblock %}
+<!-- EOF templates/risk.html -->
