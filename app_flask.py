@@ -33,7 +33,8 @@ STATIC_PAGES_MAP = {
     "/teminat_cagrilari": "majula_teminat_cagrilari.html",
     "/teminat_projeksiyon": "majula_teminat_projeksiyon.html",
     "/turev_sihirbazi": "majula_turev_sihirbazi.html",
-    "/eft_pos": "majula_eft_pos.html"
+    "/eft_pos": "majula_eft_pos.html",
+    "/risk": "majula_risk.html"
 }
 
 @app.after_request
@@ -1485,6 +1486,312 @@ def eft_pos_page():
         return render_template('eft_pos.html', generic_cols=generic_cols, data=data, max_min=max_min_val, server_time=get_server_time())
     except Exception as e:
         return f"EFT-PÖS Sayfa Hatası: {str(e)}"
+
+@app.route('/risk')
+def risk_page():
+    try:
+        today_date = datetime.date.today()
+        start_date_1y = (pd.Timestamp(today_date) - pd.DateOffset(years=1)).date()
+        num_days = (today_date - start_date_1y).days + 1
+        dates = [(start_date_1y + datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(num_days)]
+
+        def norm_tr(s):
+            tr_map = str.maketrans("İıŞşĞğÜüÖöÇç", "IISSGGUUOOCC")
+            return str(s).strip().translate(tr_map).upper()
+
+        def find_col(df, candidates):
+            norm_cands = [norm_tr(cand) for cand in candidates]
+            for nc in norm_cands:
+                for c in df.columns:
+                    if norm_tr(c) == nc:
+                        return c
+            for nc in norm_cands:
+                for c in df.columns:
+                    if nc in norm_tr(c):
+                        return c
+            return None
+
+        def norm_id(v):
+            if v is None or pd.isna(v):
+                return ""
+            if isinstance(v, (int,)):
+                return str(v)
+            if isinstance(v, float):
+                return str(int(v)) if v.is_integer() else str(v)
+            s = str(v).strip()
+            if s.endswith(".0") and s[:-2].lstrip("-").isdigit():
+                s = s[:-2]
+            return s
+
+        def parse_num_val(v):
+            if v is None or pd.isna(v) or v == "":
+                return 0.0
+            if isinstance(v, (int, float)):
+                return float(v)
+            s = str(v).strip()
+            if ',' in s and '.' in s:
+                if s.rfind(',') > s.rfind('.'):
+                    s = s.replace('.', '').replace(',', '.')
+                else:
+                    s = s.replace(',', '')
+            elif ',' in s:
+                s = s.replace(',', '.')
+            try:
+                return float(s)
+            except:
+                return 0.0
+
+        def parse_dt_series(series):
+            dt_s = pd.to_datetime(series, errors='coerce')
+            mask = dt_s.isna() & series.notna()
+            if mask.any():
+                dt_s.loc[mask] = pd.to_datetime(series.loc[mask], dayfirst=True, errors='coerce')
+            return dt_s
+
+        df_ulke = load_split_json_table("ulke_limit.json")
+        df_blim = load_split_json_table("banka_limit.json")
+        df_brisk = load_split_json_table("banka_risk.json")
+
+        country_names = {}
+        customer_info = {}  # acc -> {'name': str, 'cid': str}
+        product_names = {}  # pcode -> str
+
+        # 1. Ülke Limit verisini oku
+        ulke_rows = []
+        if not df_ulke.empty:
+            u_log_col = find_col(df_ulke, ['LogTime', 'LOGTIME', 'LOG TIME', 'TARIH', 'TARİH'])
+            u_cid_col = find_col(df_ulke, ['CountryId', 'COUNTRYID', 'COUNTRY_ID'])
+            u_name_col = find_col(df_ulke, ['ÜLKE', 'ULKE'])
+            u_lim_col = find_col(df_ulke, ['ÜLKE LİMİTİ', 'ULKE LIMITI', 'LİMİT', 'LIMIT'])
+
+            if u_log_col and u_cid_col and u_lim_col:
+                u_dts = parse_dt_series(df_ulke[u_log_col])
+                for idx_r, row in df_ulke.iterrows():
+                    dt_val = u_dts.at[idx_r]
+                    if pd.isna(dt_val):
+                        continue
+                    cid = norm_id(row[u_cid_col])
+                    if not cid:
+                        continue
+                    cname = str(row[u_name_col]).strip() if u_name_col and pd.notna(row[u_name_col]) else ""
+                    if cname:
+                        country_names[cid] = cname
+                    elif cid not in country_names:
+                        country_names[cid] = f"Ülke {cid}"
+                    lim_val = parse_num_val(row[u_lim_col])
+                    ulke_rows.append((cid, dt_val, lim_val))
+
+        # 2. Banka Limit verisini oku
+        blim_rows = []
+        if not df_blim.empty:
+            b_pcode_col = find_col(df_blim, ['ÜRÜN KODU', 'URUN KODU', 'PRODUCTCODE', 'PRODUCT CODE'])
+            b_pname_col = find_col(df_blim, ['ÜRÜN', 'URUN'])
+            b_beg_col = find_col(df_blim, ['BeginDate', 'BEGINDATE', 'BEGIN DATE'])
+            b_end_col = find_col(df_blim, ['EndDate', 'ENDDATE', 'END DATE'])
+            b_acc_col = find_col(df_blim, ['AccountNumber', 'ACCOUNTNUMBER', 'ACCOUNT NUMBER', 'MÜŞTERİ NO', 'MUSTERI NO'])
+            b_mus_col = find_col(df_blim, ['MÜŞTERİ', 'MUSTERI'])
+            b_lim_col = find_col(df_blim, ['ÜRÜN LİMİTİ', 'URUN LIMITI', 'LİMİT', 'LIMIT'])
+            b_cid_col = find_col(df_blim, ['CountryId', 'COUNTRYID', 'COUNTRY_ID'])
+
+            if b_pcode_col and b_beg_col and b_acc_col and b_lim_col:
+                b_beg_dts = parse_dt_series(df_blim[b_beg_col])
+                b_end_dts = parse_dt_series(df_blim[b_end_col]) if b_end_col else pd.Series(pd.NaT, index=df_blim.index)
+
+                for idx_r, row in df_blim.iterrows():
+                    b_dt = b_beg_dts.at[idx_r]
+                    if pd.isna(b_dt):
+                        continue
+                    e_dt = b_end_dts.at[idx_r]
+                    acc = norm_id(row[b_acc_col])
+                    pcode = norm_id(row[b_pcode_col])
+                    if not acc or not pcode:
+                        continue
+                    cid = norm_id(row[b_cid_col]) if b_cid_col else ""
+                    mname = str(row[b_mus_col]).strip() if b_mus_col and pd.notna(row[b_mus_col]) else ""
+                    pname = str(row[b_pname_col]).strip() if b_pname_col and pd.notna(row[b_pname_col]) else ""
+                    lim_val = parse_num_val(row[b_lim_col])
+
+                    if cid and cid not in country_names:
+                        country_names[cid] = f"Ülke {cid}"
+                    if acc not in customer_info:
+                        customer_info[acc] = {'name': mname or acc, 'cid': cid}
+                    else:
+                        if mname and customer_info[acc]['name'] == acc:
+                            customer_info[acc]['name'] = mname
+                        if cid and not customer_info[acc]['cid']:
+                            customer_info[acc]['cid'] = cid
+                    if pname:
+                        product_names[pcode] = pname
+                    elif pcode not in product_names:
+                        product_names[pcode] = pcode
+
+                    blim_rows.append((acc, pcode, cid, b_dt, e_dt, lim_val))
+
+        # 3. Banka Risk verisini oku (son 1 yıl)
+        brisk_agg = {}  # (day_idx, acc, pcode, cid) -> risk_sum
+        if not df_brisk.empty:
+            r_date_col = find_col(df_brisk, ['Date', 'DATE', 'TARİH', 'TARIH'])
+            r_acc_col = find_col(df_brisk, ['AccountNumber', 'ACCOUNTNUMBER', 'ACCOUNT NUMBER'])
+            r_pcode_col = find_col(df_brisk, ['productcode', 'PRODUCTCODE', 'ÜRÜN KODU', 'URUN KODU'])
+            r_cid_col = find_col(df_brisk, ['countryId', 'COUNTRYID', 'COUNTRY_ID'])
+            r_risk_col = find_col(df_brisk, ['RİSK', 'RISK'])
+
+            if r_date_col and r_acc_col and r_pcode_col and r_risk_col:
+                r_dts = parse_dt_series(df_brisk[r_date_col])
+                for idx_r, row in df_brisk.iterrows():
+                    dt_val = r_dts.at[idx_r]
+                    if pd.isna(dt_val):
+                        continue
+                    d_only = dt_val.date()
+                    if d_only < start_date_1y or d_only > today_date:
+                        continue
+                    day_idx = (d_only - start_date_1y).days
+                    acc = norm_id(row[r_acc_col])
+                    pcode = norm_id(row[r_pcode_col])
+                    if not acc or not pcode:
+                        continue
+                    cid = norm_id(row[r_cid_col]) if r_cid_col else ""
+                    if not cid and acc in customer_info:
+                        cid = customer_info[acc].get('cid', '')
+                    risk_val = parse_num_val(row[r_risk_col])
+
+                    if cid and cid not in country_names:
+                        country_names[cid] = f"Ülke {cid}"
+                    if acc not in customer_info:
+                        customer_info[acc] = {'name': acc, 'cid': cid}
+                    elif cid and not customer_info[acc]['cid']:
+                        customer_info[acc]['cid'] = cid
+                    if pcode not in product_names:
+                        product_names[pcode] = pcode
+
+                    if risk_val != 0:
+                        k = (day_idx, acc, pcode, cid)
+                        brisk_agg[k] = brisk_agg.get(k, 0.0) + risk_val
+
+        # Eksik CountryId'li banka_limit satırlarına müşteri eşleşmesinden CountryId tamamla
+        if not country_names:
+            country_names[""] = "BİLİNMEYEN"
+        else:
+            has_empty_cid = any(not c for _, _, c, _, _, _ in blim_rows) or any(not k[3] for k in brisk_agg.keys())
+            if has_empty_cid and "" not in country_names:
+                country_names[""] = "BİLİNMEYEN"
+
+        # 4. Lookup tablolarını oluştur
+        countries_sorted = sorted(country_names.items(), key=lambda x: (x[0] != "65", x[1].upper()))
+        countries_list = [{'id': cid, 'name': cname} for cid, cname in countries_sorted]
+        cid_to_idx = {cid: i for i, (cid, _) in enumerate(countries_sorted)}
+
+        customers_sorted = sorted(customer_info.items(), key=lambda x: x[1]['name'].upper())
+        customers_list = [
+            {'acc': acc, 'name': info['name'], 'cIdx': cid_to_idx.get(info['cid'], cid_to_idx.get('', 0))}
+            for acc, info in customers_sorted
+        ]
+        acc_to_idx = {acc: i for i, (acc, _) in enumerate(customers_sorted)}
+
+        products_sorted = sorted(product_names.items(), key=lambda x: x[1].upper())
+        products_list = [{'code': pc, 'name': pn} for pc, pn in products_sorted]
+        pcode_to_idx = {pc: i for i, (pc, _) in enumerate(products_sorted)}
+
+        # 5. Ülke Limit değişim noktaları (gün sonu geçerli limit, başlangıç = 0)
+        ulke_by_cid = {}
+        for cid, dt_val, lim_val in ulke_rows:
+            ulke_by_cid.setdefault(cid, []).append((dt_val, lim_val))
+
+        country_limit_changes = {}
+        for cid, entries in ulke_by_cid.items():
+            if cid not in cid_to_idx:
+                continue
+            entries.sort(key=lambda x: x[0])
+            per_day = {}
+            opening_val = 0.0
+            for dt_val, lim_val in entries:
+                d_only = dt_val.date()
+                if d_only <= start_date_1y:
+                    opening_val = lim_val
+                elif d_only <= today_date:
+                    per_day[(d_only - start_date_1y).days] = lim_val
+            pts = []
+            if opening_val != 0.0:
+                pts.append([0, round(opening_val, 2)])
+            prev_val = opening_val
+            for d_i in sorted(per_day.keys()):
+                lv = per_day[d_i]
+                if lv != prev_val:
+                    pts.append([d_i, round(lv, 2)])
+                    prev_val = lv
+            if pts:
+                country_limit_changes[str(cid_to_idx[cid])] = pts
+
+        # 6. Banka Ürün Limitleri (gün sonu çakışmasız segmentler)
+        blim_grouped = {}
+        for acc, pcode, cid, b_dt, e_dt, lim_val in blim_rows:
+            eff_cid = cid or customer_info.get(acc, {}).get('cid', '')
+            blim_grouped.setdefault((acc, pcode), []).append((b_dt, e_dt, lim_val, eff_cid))
+
+        bank_limit_segments = []
+        for (acc, pcode), entries in blim_grouped.items():
+            m_idx = acc_to_idx.get(acc)
+            p_idx = pcode_to_idx.get(pcode)
+            if m_idx is None or p_idx is None:
+                continue
+            entries.sort(key=lambda x: (x[0], x[1] if pd.notna(x[1]) else pd.Timestamp.max))
+            day_lim = [0.0] * num_days
+            day_cidx = [-1] * num_days
+            for b_dt, e_dt, lim_val, eff_cid in entries:
+                b_date = b_dt.date()
+                if b_date > today_date:
+                    continue
+                s_day = max(0, (b_date - start_date_1y).days)
+                if pd.isna(e_dt) or e_dt.year >= 2049:
+                    e_day = num_days
+                else:
+                    e_date = e_dt.date()
+                    if e_dt.hour == 23 and e_dt.minute == 59:
+                        e_day = min(num_days, (e_date - start_date_1y).days + 1)
+                    else:
+                        e_day = min(num_days, (e_date - start_date_1y).days)
+                if s_day < e_day:
+                    c_idx_val = cid_to_idx.get(eff_cid, cid_to_idx.get('', 0))
+                    for d_i in range(s_day, e_day):
+                        day_lim[d_i] = lim_val
+                        day_cidx[d_i] = c_idx_val
+
+            # Run-length encode non-zero segments
+            d_i = 0
+            while d_i < num_days:
+                if day_lim[d_i] != 0.0:
+                    seg_start = d_i
+                    seg_val = day_lim[d_i]
+                    seg_c = day_cidx[d_i]
+                    d_i += 1
+                    while d_i < num_days and day_lim[d_i] == seg_val and day_cidx[d_i] == seg_c:
+                        d_i += 1
+                    bank_limit_segments.append([m_idx, p_idx, seg_c, seg_start, d_i, round(seg_val, 2)])
+                else:
+                    d_i += 1
+
+        # 7. Banka Riskleri
+        bank_risk_records = []
+        for (day_idx, acc, pcode, cid), r_val in brisk_agg.items():
+            m_idx = acc_to_idx.get(acc)
+            p_idx = pcode_to_idx.get(pcode)
+            c_idx = cid_to_idx.get(cid, cid_to_idx.get('', 0))
+            if m_idx is not None and p_idx is not None:
+                bank_risk_records.append([day_idx, m_idx, p_idx, c_idx, round(r_val, 2)])
+
+        risk_payload = {
+            'dates': dates,
+            'countries': countries_list,
+            'customers': customers_list,
+            'products': products_list,
+            'countryLimitChanges': country_limit_changes,
+            'bankLimits': bank_limit_segments,
+            'bankRisks': bank_risk_records
+        }
+
+        return render_template('risk.html', risk_data=risk_payload, server_time=get_server_time())
+    except Exception as e:
+        return f"Risk Sayfa Hatası: {str(e)}"
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
