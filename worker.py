@@ -42,7 +42,8 @@ PAGES = {
     "/teminat_cagrilari": "majula_teminat_cagrilari.html",
     "/teminat_projeksiyon": "majula_teminat_projeksiyon.html",
     "/turev_sihirbazi": "majula_turev_sihirbazi.html",
-    "/eft_pos": "majula_eft_pos.html"
+    "/eft_pos": "majula_eft_pos.html",
+    "/risk": "majula_risk.html"
 }
 
 def get_sql_queries():
@@ -115,7 +116,7 @@ def generate_static_majula():
     for flask_route, static_filename in PAGES.items():
         try:
             url = f"http://127.0.0.1:5000{flask_route}"
-            req_timeout = 45 if flask_route == "/kartlar" else 15
+            req_timeout = 45 if flask_route in ["/kartlar", "/risk"] else 15
             response = requests.get(url, timeout=req_timeout)
             if response.status_code != 200:
                 print(f"[{time.strftime('%H:%M:%S')}] UYARI: {flask_route} alınamadı (HTTP {response.status_code}).")
