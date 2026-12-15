@@ -13,7 +13,7 @@
       color: #fff;
   }
   .filter-sidebar {
-      width: 250px;
+      width: 375px;
       padding: 10px;
       background: #222;
       border-right: 1px solid #444;
@@ -523,7 +523,6 @@
 
 <script>
 const riskData = {{ risk_data | tojson | safe }};
-const DEFAULT_COUNTRY_ID = "65";
 
 const datesArr = riskData.dates || [];
 const numDays = datesArr.length;
@@ -651,31 +650,8 @@ function getBankLimitOnDay(mIdx, pIdx, dayIdx) {
 }
 
 function setDefaultDates() {
-    let dEnd = new Date();
-    if (datesArr.length > 0) {
-        const p = datesArr[datesArr.length - 1].split('-');
-        dEnd = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
-    }
-    let dStart = new Date(dEnd.getTime());
-    dStart.setMonth(dStart.getMonth() - 3);
-
-    document.getElementById('filter-tarih-start').value =
-        String(dStart.getDate()).padStart(2, '0') + '/' +
-        String(dStart.getMonth() + 1).padStart(2, '0') + '/' +
-        dStart.getFullYear();
-
-    document.getElementById('filter-tarih-end').value =
-        String(dEnd.getDate()).padStart(2, '0') + '/' +
-        String(dEnd.getMonth() + 1).padStart(2, '0') + '/' +
-        dEnd.getFullYear();
-}
-
-function setDefaultCountrySelection() {
-    const cbs = Array.from(document.querySelectorAll('#dd-ulke input[type="checkbox"]'));
-    const hasABD = cbs.some(cb => cb.dataset.cid === DEFAULT_COUNTRY_ID);
-    cbs.forEach(cb => {
-        cb.checked = hasABD ? (cb.dataset.cid === DEFAULT_COUNTRY_ID) : true;
-    });
+    document.getElementById('filter-tarih-start').value = '';
+    document.getElementById('filter-tarih-end').value = '';
 }
 
 function checkAll(id, state) {
@@ -712,7 +688,7 @@ function clearAllFilters() {
     ['dd-ulke', 'dd-musteri', 'dd-urun'].forEach(id => {
         document.querySelectorAll(`#${id} label`).forEach(lbl => lbl.style.display = 'block');
     });
-    setDefaultCountrySelection();
+    checkAll('dd-ulke', true);
     checkAll('dd-musteri', true);
     checkAll('dd-urun', true);
     document.getElementById('onlyBreachesCheckbox').checked = false;
@@ -762,28 +738,27 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // ÜLKE dropdown
+    // ÜLKE dropdown (Tüm ülkeler default seçili)
     let uHtml = '';
     countriesArr.forEach((c, idx) => {
         const label = c.id ? `${c.name} (${c.id})` : c.name;
-        uHtml += `<label title="${escapeHtml(label)}" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${idx}" data-cid="${escapeHtml(c.id)}" style="margin-right:6px;"> ${escapeHtml(c.name)}</label>`;
+        uHtml += `<label title="${escapeHtml(label)}" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><input type="checkbox" value="${idx}" data-cid="${escapeHtml(c.id)}" checked style="margin-right:6px;"> ${escapeHtml(c.name)}</label>`;
     });
     document.getElementById('dd-ulke').innerHTML = uHtml;
-    setDefaultCountrySelection();
 
-    // MÜŞTERİ dropdown
+    // MÜŞTERİ dropdown (Tüm müşteriler default seçili)
     let mHtml = '';
     customersArr.forEach((m, idx) => {
-        const disp = m.name.length > 30 ? m.name.substring(0, 30) + '…' : m.name;
-        mHtml += `<label title="${escapeHtml(m.name)} (${escapeHtml(m.acc)})" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${idx}" checked style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
+        const disp = m.name.length > 48 ? m.name.substring(0, 48) + '…' : m.name;
+        mHtml += `<label title="${escapeHtml(m.name)} (${escapeHtml(m.acc)})" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><input type="checkbox" value="${idx}" checked style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
     });
     document.getElementById('dd-musteri').innerHTML = mHtml;
 
-    // ÜRÜN dropdown
+    // ÜRÜN dropdown (Tüm ürünler default seçili)
     let pHtml = '';
     productsArr.forEach((p, idx) => {
-        const disp = p.name.length > 30 ? p.name.substring(0, 30) + '…' : p.name;
-        pHtml += `<label title="${escapeHtml(p.name)} (${escapeHtml(p.code)})" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer;"><input type="checkbox" value="${idx}" checked style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
+        const disp = p.name.length > 48 ? p.name.substring(0, 48) + '…' : p.name;
+        pHtml += `<label title="${escapeHtml(p.name)} (${escapeHtml(p.code)})" style="display:block; margin-bottom:4px; font-size:11px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><input type="checkbox" value="${idx}" checked style="margin-right:6px;"> ${escapeHtml(disp)}</label>`;
     });
     document.getElementById('dd-urun').innerHTML = pHtml;
 
