@@ -1490,23 +1490,26 @@ def eft_pos_page():
 @app.route('/risk')
 def risk_page():
     try:
+        import unicodedata
         today_date = datetime.date.today()
         start_date_1y = (pd.Timestamp(today_date) - pd.DateOffset(years=1)).date()
         num_days = (today_date - start_date_1y).days + 1
         dates = [(start_date_1y + datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(num_days)]
 
         def norm_tr(s):
+            s = unicodedata.normalize('NFKD', str(s).strip())
+            s = ''.join(ch for ch in s if not unicodedata.combining(ch))
             tr_map = str.maketrans("İıŞşĞğÜüÖöÇç", "IISSGGUUOOCC")
-            return str(s).strip().translate(tr_map).upper()
+            return s.translate(tr_map).upper()
 
-        def find_col(df, candidates):
+        def find_col(cols, candidates):
             norm_cands = [norm_tr(cand) for cand in candidates]
             for nc in norm_cands:
-                for c in df.columns:
+                for c in cols:
                     if norm_tr(c) == nc:
                         return c
             for nc in norm_cands:
-                for c in df.columns:
+                for c in cols:
                     if nc in norm_tr(c):
                         return c
             return None
@@ -1514,21 +1517,31 @@ def risk_page():
         def norm_id(v):
             if v is None or pd.isna(v):
                 return ""
-            if isinstance(v, (int,)):
+            if hasattr(v, 'item'):
+                v = v.item()
+            if isinstance(v, bool):
+                return str(int(v))
+            if isinstance(v, int):
                 return str(v)
             if isinstance(v, float):
                 return str(int(v)) if v.is_integer() else str(v)
             s = str(v).strip()
             if s.endswith(".0") and s[:-2].lstrip("-").isdigit():
                 s = s[:-2]
-            return s
+            if s.isdigit():
+                s = s.lstrip("0") or "0"
+            return s.upper()
 
         def parse_num_val(v):
             if v is None or pd.isna(v) or v == "":
                 return 0.0
+            if hasattr(v, 'item'):
+                v = v.item()
             if isinstance(v, (int, float)):
                 return float(v)
-            s = str(v).strip()
+            s = str(v).replace('\xa0', '').replace(' ', '').strip()
+            if not s:
+                return 0.0
             if ',' in s and '.' in s:
                 if s.rfind(',') > s.rfind('.'):
                     s = s.replace('.', '').replace(',', '.')
@@ -1541,16 +1554,171 @@ def risk_page():
             except:
                 return 0.0
 
-        def parse_dt_series(series):
-            dt_s = pd.to_datetime(series, errors='coerce')
-            mask = dt_s.isna() & series.notna()
-            if mask.any():
-                dt_s.loc[mask] = pd.to_datetime(series.loc[mask], dayfirst=True, errors='coerce')
-            return dt_s
+        def parse_dt_val(v):
+            """Pandas sürümünden bağımsız, tüm tarih/datetime/epoch/YYYYMMDD formatlarını güvenli ayrıştırır."""
+            if v is None:
+                return None
+            if isinstance(v, datetime.datetime):
+                return v.replace(tzinfo=None)
+            if isinstance(v, datetime.date):
+                return datetime.datetime(v.year, v.month, v.day)
+            if isinstance(v, (int, float)):
+                if pd.isna(v):
+                    return None
+                iv = int(v)
+                s_iv = str(iv)
+                if len(s_iv) == 8 and (s_iv.startswith('19') or s_iv.startswith('20')):
+                    try:
+                        return datetime.datetime.strptime(s_iv, '%Y%m%d')
+                    except:
+                        pass
+                if abs(v) >= 1e11:
+                    try:
+                        return datetime.datetime.fromtimestamp(v / 1000.0)
+                    except:
+                        pass
+                elif abs(v) >= 1e8:
+                    try:
+                        return datetime.datetime.fromtimestamp(v)
+                    except:
+                        pass
+                return None
 
-        df_ulke = load_split_json_table("ulke_limit.json")
-        df_blim = load_split_json_table("banka_limit.json")
-        df_brisk = load_split_json_table("banka_risk.json")
+            s = str(v).strip()
+            if not s or s.lower() in ('nan', 'none', 'nat', 'null'):
+                return None
+
+            if s.endswith('.0') and s[:-2].lstrip('-').isdigit():
+                s = s[:-2]
+
+            # 8 haneli YYYYMMDD (örn. 20261215)
+            if len(s) == 8 and s.isdigit() and (s.startswith('19') or s.startswith('20')):
+                try:
+                    return datetime.datetime.strptime(s, '%Y%m%d')
+                except:
+                    pass
+
+            # Epoch ms / s string olarak gelirse
+            if s.isdigit() and len(s) in (10, 12, 13):
+                try:
+                    num = float(s)
+                    return datetime.datetime.fromtimestamp(num / 1000.0 if len(s) >= 12 else num)
+                except:
+                    pass
+
+            # Sondaki Z veya saat dilimi bilgisini temizle
+            s_clean = re.sub(r'(Z|[+-]\d{2}:?\d{2})$', '', s).strip()
+            # Kesirli saniyeyi 6 haneye kırp (örn. .1234567 -> .123456)
+            s_clean = re.sub(r'(\.\d{6})\d+', r'\1', s_clean)
+
+            # ISO formatı (YYYY-MM-DD...)
+            if len(s_clean) >= 10 and s_clean[4] in ('-', '/', '.') and s_clean[:4].isdigit():
+                iso_try = s_clean.replace('/', '-').replace('.', '-', 2)
+                try:
+                    return datetime.datetime.fromisoformat(iso_try)
+                except:
+                    pass
+                for fmt in ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%dT%H:%M:%S.%f', '%Y-%m-%d %H:%M:%S', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%d'):
+                    try:
+                        return datetime.datetime.strptime(iso_try, fmt)
+                    except:
+                        pass
+
+            # GG.AA.YYYY / GG/AA/YYYY / GG-AA-YYYY formatları
+            for fmt in (
+                '%d.%m.%Y %H:%M:%S.%f', '%d.%m.%Y %H:%M:%S', '%d.%m.%Y %H:%M', '%d.%m.%Y',
+                '%d/%m/%Y %H:%M:%S.%f', '%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%d/%m/%Y',
+                '%d-%m-%Y %H:%M:%S', '%d-%m-%Y'
+            ):
+                try:
+                    return datetime.datetime.strptime(s_clean, fmt)
+                except:
+                    pass
+
+            try:
+                ts = pd.to_datetime(s_clean, errors='coerce')
+                if pd.notna(ts):
+                    return ts.to_pydatetime().replace(tzinfo=None)
+            except:
+                pass
+            return None
+
+        def load_json_split_records(filename):
+            """JSON dosyasını doğrudan utf-8 olarak okuyup (columns, rows) döndürür; pandas tarih dönüşüm hatalarını önler."""
+            p = os.path.join(DATA_PATH, filename)
+            if not os.path.exists(p):
+                print(f"[RISK] Dosya bulunamadı: {p}")
+                return [], []
+            raw_obj = None
+            for enc in ('utf-8-sig', 'utf-8', 'cp1254'):
+                try:
+                    with open(p, 'r', encoding=enc) as f:
+                        raw_obj = json.load(f)
+                    break
+                except Exception:
+                    continue
+            if raw_obj is None:
+                print(f"[RISK] Dosya okunamadı: {p}")
+                return [], []
+            if isinstance(raw_obj, dict) and 'columns' in raw_obj and 'data' in raw_obj:
+                cols = [str(c).strip() for c in raw_obj['columns']]
+                return cols, raw_obj['data']
+            if isinstance(raw_obj, list) and len(raw_obj) > 0 and isinstance(raw_obj[0], dict):
+                cols = [str(c).strip() for c in raw_obj[0].keys()]
+                rows = [[r.get(c) for c in cols] for r in raw_obj]
+                return cols, rows
+            return [], []
+
+        def load_country_id_map():
+            """data/ulke_listesi.json dosyasından CountryId -> Ülke Adı haritasını yükler."""
+            cmap = {}
+            p = os.path.join(DATA_PATH, "ulke_listesi.json")
+            if not os.path.exists(p):
+                print(f"[RISK] Uyarı: ulke_listesi.json bulunamadı ({p})")
+                return cmap
+            raw_obj = None
+            for enc in ('utf-8-sig', 'utf-8', 'cp1254'):
+                try:
+                    with open(p, 'r', encoding=enc) as f:
+                        raw_obj = json.load(f)
+                    break
+                except Exception:
+                    continue
+            if isinstance(raw_obj, dict):
+                if 'columns' in raw_obj and 'data' in raw_obj:
+                    for row in raw_obj['data']:
+                        if len(row) >= 2:
+                            cid = norm_id(row[0])
+                            cname = str(row[1]).strip() if row[1] is not None else ""
+                            if cid and cname:
+                                cmap[cid] = cname
+                else:
+                    for k, v in raw_obj.items():
+                        cid = norm_id(k)
+                        cname = str(v).strip() if v is not None else ""
+                        if cid and cname:
+                            cmap[cid] = cname
+            elif isinstance(raw_obj, list):
+                for item in raw_obj:
+                    if isinstance(item, dict):
+                        cid = norm_id(item.get('CountryId', item.get('id', item.get('ID', ''))))
+                        cname = str(item.get('ÜLKE', item.get('ULKE', item.get('name', '')))).strip()
+                        if cid and cname:
+                            cmap[cid] = cname
+            return cmap
+
+        COUNTRY_ID_MAP = load_country_id_map()
+
+        def resolve_country_name(cid, fallback_name=""):
+            if cid in COUNTRY_ID_MAP:
+                return COUNTRY_ID_MAP[cid]
+            if fallback_name:
+                return fallback_name
+            return f"Ülke {cid}" if cid else "BİLİNMEYEN"
+
+        u_cols, u_data = load_json_split_records("ulke_limit.json")
+        b_cols, b_data = load_json_split_records("banka_limit.json")
+        r_cols, r_data = load_json_split_records("banka_risk.json")
 
         country_names = {}
         customer_info = {}  # acc -> {'name': str, 'cid': str}
@@ -1558,61 +1726,67 @@ def risk_page():
 
         # 1. Ülke Limit verisini oku
         ulke_rows = []
-        if not df_ulke.empty:
-            u_log_col = find_col(df_ulke, ['LogTime', 'LOGTIME', 'LOG TIME', 'TARIH', 'TARİH'])
-            u_cid_col = find_col(df_ulke, ['CountryId', 'COUNTRYID', 'COUNTRY_ID'])
-            u_name_col = find_col(df_ulke, ['ÜLKE', 'ULKE'])
-            u_lim_col = find_col(df_ulke, ['ÜLKE LİMİTİ', 'ULKE LIMITI', 'LİMİT', 'LIMIT'])
+        if u_cols and u_data:
+            u_log_col = find_col(u_cols, ['LogTime', 'LOGTIME', 'LOG TIME', 'TARIH', 'TARİH'])
+            u_cid_col = find_col(u_cols, ['CountryId', 'COUNTRYID', 'COUNTRY_ID'])
+            u_name_col = find_col(u_cols, ['ÜLKE', 'ULKE'])
+            u_lim_col = find_col(u_cols, ['ÜLKE LİMİTİ', 'ULKE LIMITI', 'LİMİT', 'LIMIT'])
 
             if u_log_col and u_cid_col and u_lim_col:
-                u_dts = parse_dt_series(df_ulke[u_log_col])
-                for idx_r, row in df_ulke.iterrows():
-                    dt_val = u_dts.at[idx_r]
-                    if pd.isna(dt_val):
+                i_log = u_cols.index(u_log_col)
+                i_cid = u_cols.index(u_cid_col)
+                i_name = u_cols.index(u_name_col) if u_name_col else None
+                i_lim = u_cols.index(u_lim_col)
+                for row in u_data:
+                    dt_val = parse_dt_val(row[i_log])
+                    if dt_val is None:
                         continue
-                    cid = norm_id(row[u_cid_col])
+                    cid = norm_id(row[i_cid])
                     if not cid:
                         continue
-                    cname = str(row[u_name_col]).strip() if u_name_col and pd.notna(row[u_name_col]) else ""
-                    if cname:
-                        country_names[cid] = cname
-                    elif cid not in country_names:
-                        country_names[cid] = f"Ülke {cid}"
-                    lim_val = parse_num_val(row[u_lim_col])
+                    raw_cname = str(row[i_name]).strip() if (i_name is not None and row[i_name] is not None) else ""
+                    country_names[cid] = resolve_country_name(cid, raw_cname)
+                    lim_val = parse_num_val(row[i_lim])
                     ulke_rows.append((cid, dt_val, lim_val))
 
         # 2. Banka Limit verisini oku
         blim_rows = []
-        if not df_blim.empty:
-            b_pcode_col = find_col(df_blim, ['ÜRÜN KODU', 'URUN KODU', 'PRODUCTCODE', 'PRODUCT CODE'])
-            b_pname_col = find_col(df_blim, ['ÜRÜN', 'URUN'])
-            b_beg_col = find_col(df_blim, ['BeginDate', 'BEGINDATE', 'BEGIN DATE'])
-            b_end_col = find_col(df_blim, ['EndDate', 'ENDDATE', 'END DATE'])
-            b_acc_col = find_col(df_blim, ['AccountNumber', 'ACCOUNTNUMBER', 'ACCOUNT NUMBER', 'MÜŞTERİ NO', 'MUSTERI NO'])
-            b_mus_col = find_col(df_blim, ['MÜŞTERİ', 'MUSTERI'])
-            b_lim_col = find_col(df_blim, ['ÜRÜN LİMİTİ', 'URUN LIMITI', 'LİMİT', 'LIMIT'])
-            b_cid_col = find_col(df_blim, ['CountryId', 'COUNTRYID', 'COUNTRY_ID'])
+        if b_cols and b_data:
+            b_pcode_col = find_col(b_cols, ['ÜRÜN KODU', 'URUN KODU', 'PRODUCTCODE', 'PRODUCT CODE'])
+            b_pname_col = find_col(b_cols, ['ÜRÜN', 'URUN'])
+            b_beg_col = find_col(b_cols, ['BeginDate', 'BEGINDATE', 'BEGIN DATE'])
+            b_end_col = find_col(b_cols, ['EndDate', 'ENDDATE', 'END DATE'])
+            b_acc_col = find_col(b_cols, ['AccountNumber', 'ACCOUNTNUMBER', 'ACCOUNT NUMBER', 'MÜŞTERİ NO', 'MUSTERI NO'])
+            b_mus_col = find_col(b_cols, ['MÜŞTERİ', 'MUSTERI'])
+            b_lim_col = find_col(b_cols, ['ÜRÜN LİMİTİ', 'URUN LIMITI', 'LİMİT', 'LIMIT'])
+            b_cid_col = find_col(b_cols, ['CountryId', 'COUNTRYID', 'COUNTRY_ID'])
 
             if b_pcode_col and b_beg_col and b_acc_col and b_lim_col:
-                b_beg_dts = parse_dt_series(df_blim[b_beg_col])
-                b_end_dts = parse_dt_series(df_blim[b_end_col]) if b_end_col else pd.Series(pd.NaT, index=df_blim.index)
+                i_pcode = b_cols.index(b_pcode_col)
+                i_pname = b_cols.index(b_pname_col) if b_pname_col else None
+                i_beg = b_cols.index(b_beg_col)
+                i_end = b_cols.index(b_end_col) if b_end_col else None
+                i_acc = b_cols.index(b_acc_col)
+                i_mus = b_cols.index(b_mus_col) if b_mus_col else None
+                i_lim = b_cols.index(b_lim_col)
+                i_cid = b_cols.index(b_cid_col) if b_cid_col else None
 
-                for idx_r, row in df_blim.iterrows():
-                    b_dt = b_beg_dts.at[idx_r]
-                    if pd.isna(b_dt):
+                for row in b_data:
+                    b_dt = parse_dt_val(row[i_beg])
+                    if b_dt is None:
                         continue
-                    e_dt = b_end_dts.at[idx_r]
-                    acc = norm_id(row[b_acc_col])
-                    pcode = norm_id(row[b_pcode_col])
+                    e_dt = parse_dt_val(row[i_end]) if i_end is not None else None
+                    acc = norm_id(row[i_acc])
+                    pcode = norm_id(row[i_pcode])
                     if not acc or not pcode:
                         continue
-                    cid = norm_id(row[b_cid_col]) if b_cid_col else ""
-                    mname = str(row[b_mus_col]).strip() if b_mus_col and pd.notna(row[b_mus_col]) else ""
-                    pname = str(row[b_pname_col]).strip() if b_pname_col and pd.notna(row[b_pname_col]) else ""
-                    lim_val = parse_num_val(row[b_lim_col])
+                    cid = norm_id(row[i_cid]) if i_cid is not None else ""
+                    mname = str(row[i_mus]).strip() if (i_mus is not None and row[i_mus] is not None) else ""
+                    pname = str(row[i_pname]).strip() if (i_pname is not None and row[i_pname] is not None) else ""
+                    lim_val = parse_num_val(row[i_lim])
 
-                    if cid and cid not in country_names:
-                        country_names[cid] = f"Ülke {cid}"
+                    if cid:
+                        country_names[cid] = resolve_country_name(cid, country_names.get(cid, ""))
                     if acc not in customer_info:
                         customer_info[acc] = {'name': mname or acc, 'cid': cid}
                     else:
@@ -1627,36 +1801,41 @@ def risk_page():
 
                     blim_rows.append((acc, pcode, cid, b_dt, e_dt, lim_val))
 
-        # 3. Banka Risk verisini oku (son 1 yıl)
+        # 3. Banka Risk verisini oku (son 1 yıl, RİSK kolonundan)
         brisk_agg = {}  # (day_idx, acc, pcode, cid) -> risk_sum
-        if not df_brisk.empty:
-            r_date_col = find_col(df_brisk, ['Date', 'DATE', 'TARİH', 'TARIH'])
-            r_acc_col = find_col(df_brisk, ['AccountNumber', 'ACCOUNTNUMBER', 'ACCOUNT NUMBER'])
-            r_pcode_col = find_col(df_brisk, ['productcode', 'PRODUCTCODE', 'ÜRÜN KODU', 'URUN KODU'])
-            r_cid_col = find_col(df_brisk, ['countryId', 'COUNTRYID', 'COUNTRY_ID'])
-            r_risk_col = find_col(df_brisk, ['RİSK', 'RISK'])
+        if r_cols and r_data:
+            r_date_col = find_col(r_cols, ['Date', 'DATE', 'TARİH', 'TARIH'])
+            r_acc_col = find_col(r_cols, ['AccountNumber', 'ACCOUNTNUMBER', 'ACCOUNT NUMBER', 'MÜŞTERİ NO', 'MUSTERI NO'])
+            r_pcode_col = find_col(r_cols, ['productcode', 'PRODUCTCODE', 'PRODUCT CODE', 'ÜRÜN KODU', 'URUN KODU'])
+            r_cid_col = find_col(r_cols, ['countryId', 'COUNTRYID', 'COUNTRY_ID'])
+            r_risk_col = find_col(r_cols, ['RİSK', 'RISK', 'RİSK TUTARI', 'RISK TUTARI'])
 
             if r_date_col and r_acc_col and r_pcode_col and r_risk_col:
-                r_dts = parse_dt_series(df_brisk[r_date_col])
-                for idx_r, row in df_brisk.iterrows():
-                    dt_val = r_dts.at[idx_r]
-                    if pd.isna(dt_val):
+                i_date = r_cols.index(r_date_col)
+                i_acc = r_cols.index(r_acc_col)
+                i_pcode = r_cols.index(r_pcode_col)
+                i_cid = r_cols.index(r_cid_col) if r_cid_col else None
+                i_risk = r_cols.index(r_risk_col)
+
+                for row in r_data:
+                    dt_val = parse_dt_val(row[i_date])
+                    if dt_val is None:
                         continue
                     d_only = dt_val.date()
                     if d_only < start_date_1y or d_only > today_date:
                         continue
                     day_idx = (d_only - start_date_1y).days
-                    acc = norm_id(row[r_acc_col])
-                    pcode = norm_id(row[r_pcode_col])
-                    if not acc or not pcode:
+                    acc = norm_id(row[i_acc])
+                    pcode = norm_id(row[i_pcode]) or "BELIRSIZ"
+                    if not acc:
                         continue
-                    cid = norm_id(row[r_cid_col]) if r_cid_col else ""
+                    cid = norm_id(row[i_cid]) if i_cid is not None else ""
                     if not cid and acc in customer_info:
                         cid = customer_info[acc].get('cid', '')
-                    risk_val = parse_num_val(row[r_risk_col])
+                    risk_val = parse_num_val(row[i_risk])
 
-                    if cid and cid not in country_names:
-                        country_names[cid] = f"Ülke {cid}"
+                    if cid:
+                        country_names[cid] = resolve_country_name(cid, country_names.get(cid, ""))
                     if acc not in customer_info:
                         customer_info[acc] = {'name': acc, 'cid': cid}
                     elif cid and not customer_info[acc]['cid']:
@@ -1667,8 +1846,10 @@ def risk_page():
                     if risk_val != 0:
                         k = (day_idx, acc, pcode, cid)
                         brisk_agg[k] = brisk_agg.get(k, 0.0) + risk_val
+            else:
+                print(f"[RISK] banka_risk.json kolonları eşleşmedi! Mevcut kolonlar: {r_cols}")
 
-        # Eksik CountryId'li banka_limit satırlarına müşteri eşleşmesinden CountryId tamamla
+        # Eksik CountryId'li satırlar varsa BİLİNMEYEN olarak ekle
         if not country_names:
             country_names[""] = "BİLİNMEYEN"
         else:
@@ -1676,19 +1857,29 @@ def risk_page():
             if has_empty_cid and "" not in country_names:
                 country_names[""] = "BİLİNMEYEN"
 
-        # 4. Lookup tablolarını oluştur
-        countries_sorted = sorted(country_names.items(), key=lambda x: (x[0] != "65", x[1].upper()))
+        # 4. Lookup tablolarını oluştur (Ülkeler, Müşteriler, Ürünler alfabetik sıralı)
+        tr_sort_map = str.maketrans("ÇĞİIÖŞÜçğıiöşü", "CGIIOSUcgiiosu")
+        countries_sorted = sorted(
+            country_names.items(),
+            key=lambda x: (x[0] == "", x[1].translate(tr_sort_map).upper(), x[0])
+        )
         countries_list = [{'id': cid, 'name': cname} for cid, cname in countries_sorted]
         cid_to_idx = {cid: i for i, (cid, _) in enumerate(countries_sorted)}
 
-        customers_sorted = sorted(customer_info.items(), key=lambda x: x[1]['name'].upper())
+        customers_sorted = sorted(
+            customer_info.items(),
+            key=lambda x: x[1]['name'].translate(tr_sort_map).upper()
+        )
         customers_list = [
             {'acc': acc, 'name': info['name'], 'cIdx': cid_to_idx.get(info['cid'], cid_to_idx.get('', 0))}
             for acc, info in customers_sorted
         ]
         acc_to_idx = {acc: i for i, (acc, _) in enumerate(customers_sorted)}
 
-        products_sorted = sorted(product_names.items(), key=lambda x: x[1].upper())
+        products_sorted = sorted(
+            product_names.items(),
+            key=lambda x: x[1].translate(tr_sort_map).upper()
+        )
         products_list = [{'code': pc, 'name': pn} for pc, pn in products_sorted]
         pcode_to_idx = {pc: i for i, (pc, _) in enumerate(products_sorted)}
 
@@ -1734,7 +1925,7 @@ def risk_page():
             p_idx = pcode_to_idx.get(pcode)
             if m_idx is None or p_idx is None:
                 continue
-            entries.sort(key=lambda x: (x[0], x[1] if pd.notna(x[1]) else pd.Timestamp.max))
+            entries.sort(key=lambda x: (x[0], x[1] if x[1] is not None else datetime.datetime.max))
             day_lim = [0.0] * num_days
             day_cidx = [-1] * num_days
             for b_dt, e_dt, lim_val, eff_cid in entries:
@@ -1742,7 +1933,7 @@ def risk_page():
                 if b_date > today_date:
                     continue
                 s_day = max(0, (b_date - start_date_1y).days)
-                if pd.isna(e_dt) or e_dt.year >= 2049:
+                if e_dt is None or e_dt.year >= 2049:
                     e_day = num_days
                 else:
                     e_date = e_dt.date()
@@ -1756,7 +1947,6 @@ def risk_page():
                         day_lim[d_i] = lim_val
                         day_cidx[d_i] = c_idx_val
 
-            # Run-length encode non-zero segments
             d_i = 0
             while d_i < num_days:
                 if day_lim[d_i] != 0.0:
@@ -1778,6 +1968,8 @@ def risk_page():
             c_idx = cid_to_idx.get(cid, cid_to_idx.get('', 0))
             if m_idx is not None and p_idx is not None:
                 bank_risk_records.append([day_idx, m_idx, p_idx, c_idx, round(r_val, 2)])
+
+        print(f"[RISK] Yüklendi -> Ülke:{len(countries_list)} | Müşteri:{len(customers_list)} | Ürün:{len(products_list)} | BankaLimitSeg:{len(bank_limit_segments)} | BankaRisk:{len(bank_risk_records)}")
 
         risk_payload = {
             'dates': dates,
