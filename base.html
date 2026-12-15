@@ -114,6 +114,11 @@ Veri hatalı yorumlanabilir.</p>
                  EFT-PÖS
 </button>
 </a>
+<a href="{{ url_for('risk_page') }}" style="text-decoration: none;">
+<button class="nav-btn {% if request.endpoint == 'risk_page' %}active{% endif %}">
+                 RİSK
+</button>
+</a>
 </div>
 <div class="server-info" style="font-size:10px;">
          SUNUCU SAATİ: <span id="srv_val">{{ server_time }}</span>
